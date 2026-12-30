@@ -111,7 +111,13 @@ import ServiceManagement
         if !app.trusted {
             Label("Apps cannot quit automatically without Accessibility access.",systemImage:"exclamationmark.triangle.fill")
                 .foregroundStyle(Color.red).font(.callout.bold())
-            Button("Allow Accessibility…") { app.access() }
+            HStack {
+                Button("Allow Accessibility…") { app.access() }
+                Button("Show running app in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }
+            }
+            Text("Already enabled? Remove the old QuitPulse entry in Accessibility and add the copy shown in Finder.").font(.caption).foregroundStyle(.secondary)
         }
         if app.failure { Text("App monitoring failed").foregroundStyle(Color.red); Button("Retry app monitoring") { app.refresh() } }
     }
