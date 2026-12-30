@@ -1,9 +1,6 @@
 import AppKit
 
-#if !CODEQL
-@main
-#endif
-struct IconWriter {
+@main struct IconWriter {
     static func main() throws {
         for size in [16,32,128,256,512] {
             for scale in [1,2] {
