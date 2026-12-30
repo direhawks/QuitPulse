@@ -7,6 +7,9 @@ on:
   schedule:
     - cron: '17 4 * * 2'
   workflow_dispatch:
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -35,14 +38,16 @@ jobs:
         run: |
           set -euo pipefail
           trap 'rm -f "$RUNNER_TEMP/QuitPulse.o" "$RUNNER_TEMP/RenderIcon.o"' EXIT
-          swiftc -c -whole-module-optimization -swift-version 5 -target arm64-apple-macos13.0 \
+          swiftc -c -Onone -whole-module-optimization -swift-version 5 -target arm64-apple-macos13.0 \
             -import-objc-header Bridge.h \
             Icon.swift Updates.swift main.swift -o "$RUNNER_TEMP/QuitPulse.o" &
           app=$!
-          swiftc -c -whole-module-optimization Icon.swift scripts/RenderIcon.swift -o "$RUNNER_TEMP/RenderIcon.o" &
+          swiftc -c -Onone -whole-module-optimization Icon.swift scripts/RenderIcon.swift -o "$RUNNER_TEMP/RenderIcon.o" &
           icon=$!
-          wait "$app"
-          wait "$icon"
+          result=0
+          wait "$app" || result=1
+          wait "$icon" || result=1
+          exit "$result"
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: /language:${{ matrix.language }}

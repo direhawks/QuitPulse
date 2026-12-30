@@ -5,7 +5,7 @@ import ServiceManagement
 @MainActor
 final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let prefs = UserDefaults.standard
-    let item = NSStatusBar.system.statusItem(withLength: 28)
+    let item = NSStatusBar.system.statusItem(withLength: 18)
     let menu = NSMenu()
     var checking = false
     var available: Release?
@@ -13,16 +13,20 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var retry: Timer?
     var failure = false
     var rules: [String:Int] = [:]
-    func applicationDidFinishLaunching(_ note:Notification) {
-        rules = prefs.dictionary(forKey:"rules") as? [String:Int] ?? ["com.apple.Preview":1]
-        menu.delegate = self
-        item.menu = menu
+    func configureStatusItem() {
         item.button?.toolTip = "QuitPulse"
+        item.button?.imageScaling = .scaleNone
         item.button?.image = NSImage(size:NSSize(width:18,height:18),flipped:false) { rect in
             drawQ(rect,template:true)
             return true
         }
         item.button?.image?.isTemplate = true
+    }
+    func applicationDidFinishLaunching(_ note:Notification) {
+        rules = prefs.dictionary(forKey:"rules") as? [String:Int] ?? ["com.apple.Preview":1]
+        menu.delegate = self
+        item.menu = menu
+        configureStatusItem()
         checkSilently()
         daily = Timer.scheduledTimer(withTimeInterval:86400,repeats:true) { [weak self] _ in
             Task { @MainActor in self?.checkSilently() }
@@ -171,7 +175,13 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 MainActor.assumeIsolated {
     if CommandLine.arguments.contains("--smoke-test") {
-        exit(Bundle.main.bundleIdentifier == "io.github.direhawks.QuitPulse" && Release.valid(Release.current) ? 0 : 1)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let pulse = Pulse()
+        pulse.configureStatusItem()
+        let geometryOK = pulse.item.length == 18 && pulse.item.button?.image?.size == NSSize(width:18,height:18) && pulse.item.button?.imageScaling == .scaleNone
+        NSStatusBar.system.removeStatusItem(pulse.item)
+        exit(Bundle.main.bundleIdentifier == "io.github.direhawks.QuitPulse" && Release.valid(Release.current) && geometryOK ? 0 : 1)
     }
     let app = NSApplication.shared
     let delegate = Pulse()
