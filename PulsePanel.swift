@@ -13,7 +13,7 @@ import ServiceManagement
         if app.checking { return "Checking…" }
         return app.available.map { "Update to "+$0.version } ?? "Check for updates…"
     }
-    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.2" }
+    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.3" }
 
     var body: some View {
         VStack(spacing:14) {
