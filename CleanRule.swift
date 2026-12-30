@@ -2,20 +2,31 @@ import Foundation
 import Darwin
 
 struct CleanRule: Codable {
-    static let choices = [1,6,12,24]
+    static let choices = [15,30,60,360,720,1440]
+    static func label(_ minutes:Int) -> String { minutes < 60 ? "\(minutes) min" : "\(minutes/60) h" }
     static let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
     static let bin = home.appendingPathComponent(".Trash")
     let path: String
     let identity: String
     let trash: Bool
     var enabled = false
-    var hours = 24
+    // Legacy rules store whole hours. Decode them without resetting other fields.
+    private(set) var hours = 24
+    var minuteOverride: Int?
+    var minutes: Int {
+        get { minuteOverride ?? hours*60 }
+        set {
+            guard Self.choices.contains(newValue) else { return }
+            minuteOverride = newValue < 60 ? newValue : nil
+            hours = newValue < 60 ? 24 : newValue/60
+        }
+    }
     var last: Date?
     var next = Date().addingTimeInterval(86400)
     var seen = [String:Date]()
     var url: URL { URL(fileURLWithPath:path) }
     var name: String { trash ? "Trash" : url.lastPathComponent }
-    var interval: TimeInterval { Double(hours)*3600 }
+    var interval: TimeInterval { Double(minutes)*60 }
 
     enum FolderIssue: String, LocalizedError {
         case outside = "Select a subfolder inside your home directory."
@@ -87,8 +98,8 @@ struct CleanRule: Codable {
         return available(values.isUbiquitousItem,values.ubiquitousItemDownloadingStatus,iCloud:iCloud)
     }
 
-    static func eligible(hours: Int, now: Date, changed: Date, arrival: Date) -> Bool {
-        choices.contains(hours) && now.timeIntervalSince(max(changed,arrival)) >= Double(hours)*3600
+    static func eligible(minutes: Int, now: Date, changed: Date, arrival: Date) -> Bool {
+        choices.contains(minutes) && now.timeIntervalSince(max(changed,arrival)) >= Double(minutes)*60
     }
 
     mutating func scan(now: Date, cancel: () -> Bool, move: (URL) throws -> Void = { try FileManager.default.trashItem(at:$0,resultingItemURL:nil) }) throws -> String {
@@ -117,7 +128,7 @@ struct CleanRule: Codable {
             let added = (try? file.resourceValues(forKeys:[.addedToDirectoryDateKey]))?.addedToDirectoryDate
             let arrival = trash ? max(added ?? .distantPast, seen[key] ?? now) : added ?? changed
             if trash { observed[key] = arrival }
-            guard Self.eligible(hours:hours,now:now,changed:changed,arrival:arrival) else { continue }
+            guard Self.eligible(minutes:minutes,now:now,changed:changed,arrival:arrival) else { continue }
             do {
                 guard try Self.folderID(url,trash:trash) == identity else { throw CocoaError(.fileReadNoPermission) }
                 var current = stat()

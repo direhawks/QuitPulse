@@ -40,7 +40,7 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/QuitPulse.o" "$RUNNER_TEMP/RenderIcon.o"' EXIT
           swiftc -c -Onone -whole-module-optimization -swift-version 5 -target arm64-apple-macos13.0 \
             -import-objc-header Bridge.h \
-            Icon.swift Updates.swift CleanRule.swift AutoClean.swift main.swift -o "$RUNNER_TEMP/QuitPulse.o" &
+            Icon.swift Updates.swift CleanRule.swift AutoClean.swift PulsePanel.swift main.swift -o "$RUNNER_TEMP/QuitPulse.o" &
           app=$!
           swiftc -c -Onone -whole-module-optimization Icon.swift scripts/RenderIcon.swift -o "$RUNNER_TEMP/RenderIcon.o" &
           icon=$!

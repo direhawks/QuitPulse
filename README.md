@@ -2,21 +2,21 @@
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
-<img src="https://github.com/direhawks/quitpulse/releases/latest/download/overview.png" width="300" alt="QuitPulse menu with sample apps and individual delays">
+<img src="https://github.com/direhawks/quitpulse/releases/latest/download/overview.png" width="490" alt="QuitPulse AutoClean panel with sample folders">
 
 Download the [latest ZIP](https://github.com/direhawks/quitpulse/releases/latest), unzip it and move QuitPulse to Applications. The app is ad hoc signed and not notarized.
 
-QuitPulse checks daily and offers **Check for updates…** in the menu. It verifies the prebuilt ZIP against the successful GitHub Actions run before replacing the app. No local build or GitHub login is needed. macOS may ask for Accessibility access again.
+QuitPulse checks daily and offers **Check for updates…** in Settings. It verifies the prebuilt ZIP against the successful GitHub Actions run before replacing the app. No local build or GitHub login is needed. macOS may ask for Accessibility access again.
 
 ## First use
 
 Open QuitPulse and grant Accessibility access in System Settings. By default, only Preview is selected. Close its last window and QuitPulse will request a normal quit after one second. Opening another window during the delay cancels the request.
 
-Use **Add app** to choose another application. Each submenu offers a delay from 0 to 30 seconds and a Remove action. Immediate mode retains a short safety check. Use Pause to suspend all rules. Launch at login is optional. To restore a hidden icon, open QuitPulse again from Finder.
+Use **Apps → Add app…** to choose another application. Each row offers a delay from 0 to 30 seconds and a Remove action. Immediate mode retains a short safety check. Pause app quitting independently of AutoClean. Overview shows current status. History lists the last 50 cleanup checks. Launch at login is optional. To restore a hidden icon, open QuitPulse again from Finder.
 
 ## AutoClean
 
-Choose **AutoClean → Add folder…**, select a folder in your home directory, choose 1, 6, 12 or 24 hours and enable it. Enabling a rule also starts AutoClean. The master switch pauses all cleanup independently of app quitting. Checks resume after sleep. Only visible, directly contained regular files you own are eligible. Recent edits, metadata changes and additions restart the minimum age. Subfolders, links and common incomplete downloads are skipped.
+Choose **AutoClean → Add folder…**, select a folder in your home directory, choose 15 or 30 minutes or 1, 6, 12 or 24 hours and enable it. Enabling a rule also starts AutoClean. The master switch pauses all cleanup independently of app quitting. Checks resume after sleep. Only visible, directly contained regular files you own are eligible. Recent edits, metadata changes and additions restart the minimum age. Subfolders, links and common incomplete downloads are skipped.
 
 Cloud subfolders in iCloud Drive and macOS CloudStorage (Dropbox, OneDrive and Google Drive) are supported. Provider roots and other Library folders stay protected. Online-only placeholders are skipped. Removing local cloud files also removes them from synced devices.
 
