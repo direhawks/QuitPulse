@@ -21,3 +21,4 @@ if __name__ == "__main__":
         sys.exit("Usage: verify_release.py TESTED DOWNLOAD")
     verify(*sys.argv[1:])
     print("Release verified")
+

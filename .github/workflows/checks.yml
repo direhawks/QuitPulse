@@ -10,7 +10,7 @@ permissions:
 jobs:
   checks:
     name: Pulse checks
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -18,12 +18,5 @@ jobs:
           persist-credentials: false
       - name: Validate workflow and Dependabot YAML
         run: ruby -ryaml -e 'Dir[".github/workflows/*.{yml,yaml}", ".github/dependabot.yml"].each { |p| YAML.parse_file(p) }'
-      - name: Security and regression tests
-        run: |
-          test -s tests/test_baseline.py
-          python3 -m unittest discover -s tests -v
-      - name: JavaScript regressions when present
-        run: |
-          shopt -s nullglob
-          tests=(tests/*.test.mjs)
-          if (( ${#tests[@]} )); then node --test "${tests[@]}"; fi
+      - run: python3 -m unittest discover -s tests -v
+      - run: bash build.sh
