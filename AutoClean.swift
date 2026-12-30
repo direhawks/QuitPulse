@@ -9,6 +9,62 @@ import AppKit
     }
     private(set) var state = State()
     var changed: (() -> Void)?
+    private(set) var scanning = false
+    private(set) var inventory: String?
+    private var scanID = 0
+
+    func clearInventory() {
+        scanID += 1
+        inventory = nil
+        changed?()
+    }
+
+    func scanTrash() {
+        guard !scanning, worker == nil else { return }
+        scanning = true
+        inventory = nil
+        let token = scanID
+        schedule()
+        Task {
+            let result = await Task.detached(priority:.utility) {
+                let snapshot = TrashInventory.discover()
+                return snapshot.report(Self.finderItems())
+            }.value
+            if token == scanID { inventory = result }
+            scanning = false
+            schedule()
+        }
+    }
+
+    // One bulk query on explicit request. No user values enter the script.
+    nonisolated private static func finderItems() -> String? {
+        let task = Process()
+        let pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
+        task.arguments = ["-e","""
+            with timeout of 20 seconds
+                tell application id "com.apple.finder"
+                    set itemCount to count of items of trash
+                    if itemCount is 0 then return "0"
+                    try
+                        set locations to URL of every item of trash
+                    on error
+                        return itemCount as text
+                    end try
+                end tell
+                set AppleScript's text item delimiters to linefeed
+                return (itemCount as text) & linefeed & (locations as text)
+            end timeout
+            """]
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        do { try task.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        guard task.terminationStatus == 0 else { return nil }
+        return String(data:data,encoding:.utf8)
+    }
+
     var busy: Bool { worker != nil }
     var binRule: CleanRule { state.rules.first(where:{$0.trash}) ?? CleanRule(path:CleanRule.bin.path,identity:"",trash:true) }
     #if SNAPSHOT
@@ -87,7 +143,7 @@ import AppKit
     private func schedule() {
         changed?()
         timer?.invalidate()
-        guard worker == nil, state.active,
+        guard !scanning, worker == nil, state.active,
               let next = state.rules.filter({$0.enabled}).map(\.next).min() else { return }
         timer = Timer.scheduledTimer(withTimeInterval:max(0.5,next.timeIntervalSinceNow),repeats:false) { [weak self] _ in
             Task { @MainActor in self?.run() }
@@ -95,7 +151,7 @@ import AppKit
         timer?.tolerance = 10
     }
     private func run(_ manual: String? = nil) {
-        guard worker == nil, state.active,
+        guard !scanning, worker == nil, state.active,
               let rule = state.rules.first(where:{ r in r.enabled && (manual.map { $0 == r.path } ?? (r.next <= Date())) })
         else { schedule(); return }
         let token = generation

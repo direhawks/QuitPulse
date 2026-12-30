@@ -236,3 +236,85 @@ struct CleanRule: Codable {
         }
     }
 }
+
+// Read-only diagnostics. Finder URLs are data only, never cleanup targets.
+struct TrashInventory {
+    var roots = Set<String>()
+    var visible = Set<String>()
+    var notes = [String]()
+    static let drive = CleanRule.home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
+    static func source(_ url: URL) -> String {
+        let parent = url.deletingLastPathComponent().standardizedFileURL
+        if parent.path == CleanRule.bin.path { return "Local" }
+        if parent.path == CleanRule.cloudBin.path || parent.pathComponents.starts(with:drive.pathComponents) { return "iCloud" }
+        if parent.path.hasPrefix("/Volumes/") { return "Other volumes" }
+        return "Other"
+    }
+
+    mutating func read(_ root: URL) {
+        let path = root.standardizedFileURL.path
+        guard roots.insert(path).inserted else { return }
+        let label = path == CleanRule.bin.path ? "Local" : path == CleanRule.cloudBin.path ? "iCloud" : "Volume"
+        var info = stat()
+        guard lstat(path,&info) == 0 else {
+            let missing = errno == ENOENT
+            if !missing || label != "Volume" { notes.append(label + (missing ? " · not exposed" : " · unavailable")) }
+            return
+        }
+        guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
+              root.resolvingSymlinksInPath().path == path,
+              let urls = try? FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:[],options:.skipsHiddenFiles)
+        else { notes.append(label+" · inaccessible"); return }
+        for url in urls { visible.insert(url.standardizedFileURL.path) }
+        notes.append(label+" · "+String(urls.count))
+    }
+
+    static func discover() -> TrashInventory {
+        var result = TrashInventory()
+        result.read(CleanRule.bin)
+        result.read(CleanRule.cloudBin)
+        #if !CLEAN_TEST
+        let fm = FileManager.default
+        let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys:[.volumeIsLocalKey],options:.skipHiddenVolumes) ?? []
+        for volume in volumes + [CleanRule.home,drive] {
+            guard (try? volume.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal) == true,
+                  let root = try? fm.url(for:.trashDirectory,in:.userDomainMask,appropriateFor:volume,create:false) else { continue }
+            result.read(root)
+        }
+        #endif
+        return result
+    }
+
+    func report(_ response: String?) -> String {
+        var lines = ["Visible on disk · "+String(visible.count),notes.joined(separator:"   ")]
+        guard let response else {
+            return (lines + ["Finder unavailable. Check Automation → QuitPulse → Finder or retry."]).joined(separator:"\n")
+        }
+        let rows = response.split(whereSeparator:{ $0.isNewline })
+        guard let first = rows.first, let total = Int(first), total >= 0 else {
+            return (lines + ["Finder count unavailable"]).joined(separator:"\n")
+        }
+        let urls = rows.dropFirst().compactMap { URL(string:String($0)) }.filter { $0.isFileURL }
+        let paths = Set(urls.map { $0.standardizedFileURL.path })
+        let matched = visible.intersection(paths).count
+        lines.insert("Finder · \(total)   Matched by path · \(matched)",at:0)
+        let groups = Dictionary(grouping:urls,by:Self.source)
+        if !groups.isEmpty {
+            lines.append("Finder locations · "+groups.keys.sorted().map { $0+" "+String(groups[$0]?.count ?? 0) }.joined(separator:" · "))
+        }
+        if total > urls.count { lines.append("\(total-urls.count) without a file URL") }
+        let parents = Set(urls.filter { !visible.contains($0.standardizedFileURL.path) }.map { $0.deletingLastPathComponent().path })
+        for parent in parents.sorted().prefix(4) {
+            let display = parent.hasPrefix(CleanRule.home.path+"/") ? "~"+String(parent.dropFirst(CleanRule.home.path.count)) : parent
+            lines.append("Unmatched location · "+String(display.prefix(160)).components(separatedBy:.controlCharacters).joined(separator:" "))
+        }
+        if matched < total { lines.append("Unmatched items are outside this scan’s verified paths. No new deletion targets added.") }
+        if !urls.isEmpty {
+            lines.append("Finder preview · first \(min(5,urls.count))")
+            for url in urls.prefix(5) {
+                lines.append(String(url.lastPathComponent.prefix(80)).components(separatedBy:.controlCharacters).joined(separator:" "))
+            }
+        }
+        return lines.joined(separator:"\n")
+    }
+}

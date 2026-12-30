@@ -20,7 +20,7 @@ import ServiceManagement
         if app.checking { return "Checking…" }
         return app.available.map { "Update to "+$0.version } ?? "Check for updates…"
     }
-    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.5" }
+    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.6" }
 
     var body: some View {
         VStack(spacing:14) {
@@ -159,9 +159,19 @@ import ServiceManagement
         HStack {
             title("Trash")
             Spacer()
+            Button(clean.scanning ? "Scanning…" : "Scan Trash") { clean.scanTrash() }
+                .disabled(clean.scanning || clean.busy)
+                .help("Read-only comparison with Finder. May request Automation access.")
             Button("Check access…") { clean.checkTrashAccess() }
                 .help("Check local Trash access without deleting files")
         }.padding(.top,5)
+        if let result = clean.inventory {
+            VStack(alignment:.leading,spacing:6) {
+                Text("Read-only scan · no files deleted").bold()
+                Text(verbatim:result).font(.caption).fixedSize(horizontal:false,vertical:true)
+                Button("Dismiss") { clean.clearInventory() }
+            }
+        }
         folder(clean.binRule)
         if clean.binRule.enabled {
             HStack {
