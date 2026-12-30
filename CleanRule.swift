@@ -30,6 +30,8 @@ struct CleanRule: Codable {
     var last: Date?
     var next = Date().addingTimeInterval(86400)
     var includeCloud: Bool?
+    // Only explicit approvals survive a scan. Finder results never authorize deletion.
+    var volumeBins: [String:String]?
     var cloudIdentity: String?
     var seen = [String:Date]()
     var url: URL { URL(fileURLWithPath:path) }
@@ -81,6 +83,10 @@ struct CleanRule: Codable {
                 guard folder.resolvingSymlinksInPath().path == folder.path else { throw FolderIssue.link }
             }
         } else { _ = try validate(folder) }
+        return try directoryID(folder,trash:trash)
+    }
+
+    private static func directoryID(_ folder: URL, trash: Bool) throws -> String {
         var s = stat()
         guard lstat(folder.path,&s) == 0 else { throw lookupError() }
         guard (s.st_mode & S_IFMT) == S_IFDIR else { throw FolderIssue.changed }
@@ -104,6 +110,35 @@ struct CleanRule: Codable {
         if readdir(directory) == nil && errno != 0 { throw lookupError() }
         guard try folderID(bin,trash:true) == id else { throw FolderIssue.changed }
         return id
+    }
+
+    #if CLEAN_TEST
+    static let testVolumeBin = home.appendingPathComponent(".quitpulse-volume-test-"+UUID().uuidString)
+    #endif
+
+    // Resolve only system Trash directories, once per pass, never per file.
+    static func volumeRoots() -> [URL] {
+        #if CLEAN_TEST
+        return [testVolumeBin]
+        #else
+        let fm = FileManager.default
+        let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys:[.volumeIsLocalKey],options:.skipHiddenVolumes) ?? []
+        var paths: Set<String> = [bin.path,cloudBin.path]
+        var roots = [URL]()
+        for volume in volumes + [home,TrashInventory.drive] {
+            guard (try? volume.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal) == true,
+                  let root = try? fm.url(for:.trashDirectory,in:.userDomainMask,appropriateFor:volume,create:false),
+                  root.path != volume.path, root.path != home.path,
+                  paths.insert(root.standardizedFileURL.path).inserted else { continue }
+            roots.append(root.standardizedFileURL)
+        }
+        return roots
+        #endif
+    }
+
+    static func volumeID(_ folder: URL) throws -> String {
+        guard folder.resolvingSymlinksInPath().path == folder.standardizedFileURL.path else { throw FolderIssue.link }
+        return try directoryID(folder,trash:true)
     }
 
     static func lookupError() -> Error {
@@ -171,13 +206,32 @@ struct CleanRule: Codable {
                 report.notes.append(ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOENT) ? "iCloud Trash not exposed" : "iCloud Trash unavailable · "+error.localizedDescription)
             }
         }
+        if trash, let approvals = volumeBins, !approvals.isEmpty {
+            var processed: Set<String> = [verified]
+            if let cloudIdentity { processed.insert(cloudIdentity) }
+            var accepted = 0
+            for root in Self.volumeRoots() {
+                if cancel() { throw CancellationError() }
+                guard let expected = approvals[root.path],
+                      let actual = try? Self.volumeID(root), actual == expected,
+                      processed.insert(actual).inserted else { continue }
+                let before = report.found
+                do {
+                    try inspect(root,id:actual,cloud:false,reset:false,now:now,report:&report,observed:&observed,cancel:cancel,move:move,volume:true)
+                    accepted += 1
+                    report.notes.append("Volume: \(report.found-before) found")
+                } catch is CancellationError { throw CancellationError() }
+                catch { report.notes.append("Volume scan failed") }
+            }
+            if accepted < approvals.count { report.notes.append("Volume unavailable or changed · Scan Trash to review") }
+        }
         seen = observed
         return report.summary(trash)
     }
 
     private func inspect(_ folder: URL, id: String, cloud: Bool, reset: Bool, now: Date,
                          report: inout Report, observed: inout [String:Date],
-                         cancel: () -> Bool, move: (URL) throws -> Void) throws {
+                         cancel: () -> Bool, move: (URL) throws -> Void, volume: Bool = false) throws {
         let iCloud = cloud || folder.path.hasPrefix(Self.home.path+"/Library/Mobile Documents/com~apple~CloudDocs/")
         let fd = open(folder.path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         guard fd >= 0 else { throw Self.lookupError() }
@@ -207,7 +261,12 @@ struct CleanRule: Codable {
                 report.offline += 1
                 continue
             }
-            let key = (cloud ? "cloud:" : "")+"\(s.st_dev):\(s.st_ino):\(s.st_ctimespec.tv_sec):\(s.st_ctimespec.tv_nsec):\(name)"
+            if volume && (iCloud || values.isUbiquitousItem == true || values.ubiquitousItemDownloadingStatus != nil) &&
+                (includeCloud != true || values.isUbiquitousItem != true || values.ubiquitousItemDownloadingStatus != .current) {
+                continue
+            }
+            let prefix = volume ? "volume:"+id+":" : (cloud ? "cloud:" : "")
+            let key = prefix + "\(s.st_dev):\(s.st_ino):\(s.st_ctimespec.tv_sec):\(s.st_ctimespec.tv_nsec):\(name)"
             let changed = Date(timeIntervalSince1970:Double(max(s.st_mtimespec.tv_sec,s.st_ctimespec.tv_sec,s.st_birthtimespec.tv_sec))+1)
             let birth = Date(timeIntervalSince1970:Double(s.st_birthtimespec.tv_sec))
             let arrival = trash ? Self.trashArrival(added:values.addedToDirectoryDate,birth:birth,previous:seen[key],now:now,reset:reset) : values.addedToDirectoryDate ?? changed
@@ -217,7 +276,8 @@ struct CleanRule: Codable {
                 continue
             }
             do {
-                guard try Self.folderID(folder,trash:trash) == id else { throw FolderIssue.changed }
+                let liveID = try volume ? Self.volumeID(folder) : Self.folderID(folder,trash:trash)
+                guard liveID == id else { throw FolderIssue.changed }
                 var current = stat()
                 guard fstatat(fd,name,&current,AT_SYMLINK_NOFOLLOW) == 0,
                       Self.materialized(current.st_flags), current.st_ino == s.st_ino, current.st_dev == s.st_dev,
@@ -239,6 +299,7 @@ struct CleanRule: Codable {
 
 // Read-only diagnostics. Finder URLs are data only, never cleanup targets.
 struct TrashInventory {
+    var candidates = [String:String]()
     var roots = Set<String>()
     var visible = Set<String>()
     var notes = [String]()
@@ -273,15 +334,14 @@ struct TrashInventory {
         var result = TrashInventory()
         result.read(CleanRule.bin)
         result.read(CleanRule.cloudBin)
-        #if !CLEAN_TEST
-        let fm = FileManager.default
-        let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys:[.volumeIsLocalKey],options:.skipHiddenVolumes) ?? []
-        for volume in volumes + [CleanRule.home,drive] {
-            guard (try? volume.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal) == true,
-                  let root = try? fm.url(for:.trashDirectory,in:.userDomainMask,appropriateFor:volume,create:false) else { continue }
+        var ids = Set([CleanRule.bin,CleanRule.cloudBin].compactMap { try? CleanRule.folderID($0,trash:true) })
+        for root in CleanRule.volumeRoots() {
+            guard let id = try? CleanRule.volumeID(root), ids.insert(id).inserted else { continue }
             result.read(root)
+            if let current = try? CleanRule.volumeID(root), current == id {
+                result.candidates[root.path] = id
+            }
         }
-        #endif
         return result
     }
 

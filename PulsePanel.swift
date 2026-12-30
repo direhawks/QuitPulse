@@ -20,7 +20,7 @@ import ServiceManagement
         if app.checking { return "Checking…" }
         return app.available.map { "Update to "+$0.version } ?? "Check for updates…"
     }
-    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.6" }
+    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.7" }
 
     var body: some View {
         VStack(spacing:14) {
@@ -178,6 +178,22 @@ import ServiceManagement
                 Text("Include iCloud Trash")
                 Spacer()
                 control("Include iCloud Trash",clean.binRule.includeCloud == true) { clean.choose(.cloudTrash) }
+            }
+        }
+        if clean.binRule.enabled {
+            Text("Use Scan Trash to add a detected Trash location.").font(.caption).foregroundStyle(.secondary)
+            ForEach(clean.volumePaths,id:\.self) { path in
+                HStack {
+                    VStack(alignment:.leading) {
+                        Text("Volume Trash").bold()
+                        Text(verbatim:path).font(.caption).fixedSize(horizontal:false,vertical:true)
+                        if let saved = clean.binRule.volumeBins?[path], clean.inventory != nil, clean.candidates[path] != saved {
+                            Text("Unavailable or changed. Disable and rescan.").foregroundStyle(.orange).font(.caption)
+                        }
+                    }
+                    Spacer()
+                    control("Volume Trash "+path,clean.binRule.volumeBins?[path] != nil) { clean.choose(.volumeTrash(path)) }
+                }
             }
         }
         Text("Trash uses time since added, or first seen if unavailable. Recent changes restart the delay.").font(.caption).foregroundStyle(.secondary)

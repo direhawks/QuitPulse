@@ -99,6 +99,32 @@ let done = try trash.scan(now:start.addingTimeInterval(900),cancel:{false})
 precondition(fm.fileExists(atPath:synced.path))
 precondition(done.contains("1 deleted") && !fm.fileExists(atPath:sample.path))
 precondition(fm.fileExists(atPath:file.path) && fm.fileExists(atPath:bin.appendingPathComponent("keep").path))
+let volume = CleanRule.testVolumeBin
+precondition(volume.lastPathComponent.hasPrefix(".quitpulse-volume-test-"))
+try fm.createDirectory(at:volume,withIntermediateDirectories:false)
+defer { try? fm.removeItem(at:volume) }
+let candidate = volume.appendingPathComponent("old.txt")
+let placeholder = volume.appendingPathComponent("offline.icloud")
+try Data([1]).write(to:candidate)
+try Data([2]).write(to:placeholder)
+try fm.createSymbolicLink(at:volume.appendingPathComponent("link"),withDestinationURL:file)
+let discovered = TrashInventory.discover().candidates
+precondition(discovered.count == 1 && discovered[volume.path] != nil)
+_ = try trash.scan(now:start,cancel:{false})
+precondition(fm.fileExists(atPath:candidate.path))
+trash.volumeBins = [volume.path:"wrong",dir.path:rule.identity]
+let rejected = try trash.scan(now:start,cancel:{false})
+precondition(rejected.contains("changed") && fm.fileExists(atPath:candidate.path) && fm.fileExists(atPath:file.path))
+trash.volumeBins = discovered
+trash = try JSONDecoder().decode(CleanRule.self,from:JSONEncoder().encode(trash))
+let initial = Date()
+let firstPass = try trash.scan(now:initial,cancel:{false})
+precondition(firstPass.contains("Volume: 3 found") && fm.fileExists(atPath:candidate.path))
+_ = try trash.scan(now:initial.addingTimeInterval(899),cancel:{false})
+precondition(fm.fileExists(atPath:candidate.path))
+let finalPass = try trash.scan(now:initial.addingTimeInterval(905),cancel:{false})
+precondition(finalPass.contains("1 deleted") && !fm.fileExists(atPath:candidate.path))
+precondition(fm.fileExists(atPath:placeholder.path) && fm.fileExists(atPath:file.path))
 var wrong = CleanRule(path:dir.path,identity:"old",trash:true)
 do {
     _ = try wrong.scan(now:start,cancel:{false})

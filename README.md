@@ -1,4 +1,4 @@
-# QuitPulse 0.2.6
+# QuitPulse 0.2.7
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
@@ -22,9 +22,11 @@ Cloud subfolders in iCloud Drive and macOS CloudStorage (Dropbox, OneDrive and G
 
 Folder cleanup moves files to Trash. Optional **Trash** cleanup permanently deletes eligible files from your local home Trash, including files placed there manually. After confirmation, older files may be deleted on the first check. QuitPulse uses the date added to Trash when valid, falling back to first observation. Recent changes and previously recorded waiting periods remain protected.
 
-History counts visible entries, including skipped items. Finder may combine several Trash locations. QuitPulse also checks the iCloud Drive Trash when exposed locally. **Include iCloud Trash** requires separate confirmation and allows permanent deletion across devices only for verified, current local copies. Offline placeholders are skipped without requesting downloads. External drives are excluded. Manual checks respect the same limits. Allow macOS access if requested. History estimates freed space from allocated blocks, which may differ from actual free space.
+History counts visible entries, including skipped items. Finder may combine several Trash locations. QuitPulse also checks the iCloud Drive Trash when exposed locally. **Include iCloud Trash** requires separate confirmation and allows permanent deletion across devices only for verified, current local copies. Offline placeholders are skipped without requesting downloads. Additional mounted local volumes are excluded unless individually approved. Manual checks respect the same limits. Allow macOS access if requested. History estimates freed space from allocated blocks, which may differ from actual free space.
 
 **AutoClean → Trash → Scan Trash** compares visible entries in local and iCloud Trash and system-reported Trash directories on mounted local volumes with Finder’s combined view. Allow Automation for Finder to see its counts and a five-name preview. Paths are matched locally, with no file content reads or download requests. Results stay in memory until dismissed or replaced. Scans never expand deletion scope or start age tracking. Scheduled cleanup resumes afterward.
+
+With Trash enabled, use **Scan Trash** and confirm **Volume Trash** for the specific location you want to clean. Only the approved path and directory identity are saved. Each cleanup checks macOS Trash locations again, skips missing or replaced folders and reuses the verified directory handle for the pass. Finder is never queried by scheduled checks. Recognized iCloud items still require **Include iCloud Trash**. Disabling and re-enabling Trash clears volume approvals.
 
 Use **AutoClean → Trash → Check access…** to test access without deleting anything. If blocked, check the installed copy in Privacy & Security, then restart QuitPulse and retest. Prefer Trash-only access if available. Full Disk Access extends to all files.
 
