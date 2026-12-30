@@ -1,12 +1,22 @@
 import AppKit
 
 @MainActor final class AutoClean: NSObject {
-    private struct State: Codable {
+    struct State: Codable {
         var active = false
         var rules = [CleanRule]()
         var history = [String]()
     }
-    private var state = State()
+    private(set) var state = State()
+    var changed: (() -> Void)?
+    var busy: Bool { worker != nil }
+    var binRule: CleanRule { state.rules.first(where:{$0.trash}) ?? CleanRule(path:CleanRule.bin.path,identity:"",trash:true) }
+    #if SNAPSHOT
+    func sample() {
+        state.active = true
+        state.rules = [CleanRule(path:CleanRule.home.path+"/Library/Mobile Documents/com~apple~CloudDocs/Screendumps",identity:"demo",trash:false,enabled:true),
+                       CleanRule(path:CleanRule.home.path+"/Downloads",identity:"demo2",trash:false,enabled:true,minuteOverride:30)]
+    }
+    #endif
     private var timer: Timer?
     private var worker: Task<Void,Never>?
     private var generation = 0
@@ -24,6 +34,7 @@ import AppKit
         if let data = try? JSONEncoder().encode(state) { prefs.set(data,forKey:"autoClean.v1") }
     }
     private func schedule() {
+        changed?()
         timer?.invalidate()
         guard worker == nil, state.active,
               let next = state.rules.filter({$0.enabled}).map(\.next).min() else { return }
@@ -37,6 +48,7 @@ import AppKit
               let rule = state.rules.first(where:{ r in r.enabled && (manual.map { $0 == r.path } ?? (r.next <= Date())) })
         else { schedule(); return }
         let token = generation
+        defer { changed?() }
         worker = Task {
             let job = Task.detached(priority:.utility) { () -> (CleanRule,String) in
                 var copy = rule
@@ -45,7 +57,7 @@ import AppKit
                     return (copy,result)
                 } catch {
                     copy.seen.removeAll()
-                    return (copy,"Skipped · check folder identity and macOS permissions")
+                    return (copy,"Skipped · "+error.localizedDescription)
                 }
             }
             let (updated,summary) = await withTaskCancellationHandler(operation:{ await job.value },onCancel:{ job.cancel() })
@@ -75,59 +87,13 @@ import AppKit
         return dialog.runModal() == .alertSecondButtonReturn
     }
 
-    private enum Command {
-        case master, add, history, toggle, remove, finder, now, hours(Int)
+    enum Command {
+        case master, add, toggle, remove, finder, now, minutes(Int)
     }
-    private final class Entry: NSMenuItem {
-        var command: Command?
-        var path = ""
-    }
-    private func add(_ menu:NSMenu,_ title:String,_ command:Command? = nil,_ path:String = "",_ checked:Bool = false) {
-        let item = Entry(title:title,action:command == nil ? nil : #selector(choose(_:)),keyEquivalent:"")
-        item.target = self
-        item.command = command
-        item.path = path
-        item.state = checked ? .on : .off
-        menu.addItem(item)
-    }
-    func menu() -> NSMenu {
-        let menu = NSMenu()
-        add(menu,"Enable AutoClean",.master,"",state.active)
-        menu.addItem(.separator())
-        add(menu,"Folders")
-        for rule in state.rules where !rule.trash { append(rule,to:menu) }
-        add(menu,"Add folder…",.add)
-        menu.addItem(.separator())
-        append(state.rules.first(where:{$0.trash}) ?? CleanRule(path:CleanRule.bin.path,identity:"",trash:true),to:menu)
-        menu.addItem(.separator())
-        add(menu,worker == nil ? "Cleanup history…" : "Cleaning… · History",.history)
-        return menu
-    }
-    private func append(_ r:CleanRule,to menu:NSMenu) {
-        let item = menu.addItem(withTitle:r.name+" · "+(r.enabled ? "\(r.hours) h" : "Off"),action:nil,keyEquivalent:"")
-        let sub = NSMenu()
-        item.submenu = sub
-        add(sub,(r.path as NSString).abbreviatingWithTildeInPath)
-        add(sub,"Enabled",.toggle,r.path,r.enabled)
-        sub.addItem(.separator())
-        add(sub,r.trash ? "Minimum time in Trash" : "Minimum file age")
-        for h in CleanRule.choices { add(sub,h == 1 ? "Every hour" : "Every \(h) hours",.hours(h),r.path,h == r.hours) }
-        sub.addItem(.separator())
-        add(sub,"Last check · "+(r.last.map(stamp) ?? "Never"))
-        add(sub,"Next · "+(state.active && r.enabled ? stamp(r.next) : "Paused"))
-        sub.addItem(.separator())
-        if !r.trash { add(sub,"Open in Finder",.finder,r.path) }
-        add(sub,r.trash ? "Delete eligible files now…" : "Clean now…",state.active && r.enabled && worker == nil ? .now : nil,r.path)
-        if !r.trash { add(sub,"Remove folder",.remove,r.path) }
-    }
-    @objc private func choose(_ item: Entry) {
-        guard let command = item.command else { return }
-        let path = item.path
+    func choose(_ command:Command,_ path:String = "") {
+        defer { changed?() }
         switch command {
         case .master: state.active.toggle()
-        case .history:
-            _ = alert("Cleanup history",state.history.isEmpty ? "No checks yet." : state.history.prefix(12).joined(separator:"\n"))
-            return
         case .add:
             NSApp.activate(ignoringOtherApps:true)
             let panel = NSOpenPanel()
@@ -136,12 +102,14 @@ import AppKit
             panel.allowsMultipleSelection = true
             guard panel.runModal() == .OK else { return }
             for url in panel.urls {
-                guard let id = try? CleanRule.folderID(url,trash:false),
-                      !state.rules.contains(where:{$0.identity == id || $0.path == url.path}) else {
-                    _ = alert("Folder unavailable","Choose a new, accessible folder inside your home directory outside Library and Applications.")
-                    continue
-                }
-                state.rules.append(CleanRule(path:url.path,identity:id,trash:false))
+                do {
+                    let id = try CleanRule.folderID(url,trash:false)
+                    guard !state.rules.contains(where:{$0.identity == id || $0.path == url.path}) else {
+                        _ = alert("Folder already added",url.path)
+                        continue
+                    }
+                    state.rules.append(CleanRule(path:url.path,identity:id,trash:false))
+                } catch { _ = alert("Cannot add "+url.lastPathComponent,error.localizedDescription) }
             }
         default:
             let trash = path == CleanRule.bin.path
@@ -149,32 +117,38 @@ import AppKit
             switch command {
             case .toggle:
                 if !rule.enabled {
-                    guard let id = try? CleanRule.folderID(rule.url,trash:trash),
-                          trash || id == rule.identity else {
-                        _ = alert("Access unavailable","Check macOS privacy permissions or re-add the folder.")
+                    let id: String
+                    do {
+                        id = try CleanRule.folderID(rule.url,trash:trash)
+                        guard trash || id == rule.identity else { throw CleanRule.FolderIssue.changed }
+                        if !trash, try CleanRule.validate(rule.url),
+                           !alert("Enable cloud cleanup?","Removing files from this folder also removes them from synced devices. Only locally available files are eligible.\n"+path,"Enable") { return }
+                    } catch {
+                        _ = alert("Cannot enable "+rule.name,error.localizedDescription)
                         return
                     }
                     if trash {
-                        guard alert("Enable permanent deletion?","All eligible regular files in your local Trash, including files moved by other apps, will be permanently deleted after at least \(rule.hours) h of observation. This cannot be undone.","Enable") else { return }
-                        let hours = rule.hours
+                        guard alert("Enable permanent deletion?","All eligible regular files in your local Trash, including files moved by other apps, will be permanently deleted after at least \(CleanRule.label(rule.minutes)) of observation. This cannot be undone.","Enable") else { return }
+                        let minutes = rule.minutes
                         rule = CleanRule(path:path,identity:id,trash:true)
-                        rule.hours = hours
+                        rule.minutes = minutes
                     }
                 }
                 rule.enabled.toggle()
                 rule.seen.removeAll()
                 rule.next = Date().addingTimeInterval(trash && rule.enabled ? 0 : rule.interval)
                 if rule.enabled { state.active = true }
-            case .hours(let hours):
-                if trash && rule.enabled && hours < rule.hours {
-                    guard alert("Shorten permanent deletion delay?","Files observed in Trash for \(hours) h may be permanently deleted.","Change") else { return }
+            case .minutes(let minutes):
+                guard CleanRule.choices.contains(minutes) else { return }
+                if trash && rule.enabled && minutes < rule.minutes {
+                    guard alert("Shorten permanent deletion delay?","Files observed in Trash for \(CleanRule.label(minutes)) may be permanently deleted.","Change") else { return }
                 }
-                rule.hours = hours
+                rule.minutes = minutes
                 rule.next = Date().addingTimeInterval(rule.interval)
             case .remove: state.rules.removeAll { $0.path == path }
             case .finder: NSWorkspace.shared.open(rule.url); return
             case .now:
-                if alert(trash ? "Permanently delete eligible files?" : "Move eligible files to Trash?",path+"\nMinimum age · \(rule.hours) h","Continue") { run(path) }
+                if alert(trash ? "Permanently delete eligible files?" : "Move eligible files to Trash?",path+"\nMinimum age · \(CleanRule.label(rule.minutes))","Continue") { run(path) }
                 return
             default: return
             }

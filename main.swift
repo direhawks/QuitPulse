@@ -1,13 +1,32 @@
 import UniformTypeIdentifiers
 import AppKit
+import SwiftUI
 import ServiceManagement
 
 @MainActor
-final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, ObservableObject {
     let cleaner = AutoClean()
     let prefs = UserDefaults.standard
     let item = NSStatusBar.system.statusItem(withLength: 18)
-    let menu = NSMenu()
+    private let pop = NSPopover()
+    @Published var tab = UserDefaults.standard.integer(forKey:"panelTab") {
+        didSet { prefs.set(tab,forKey:"panelTab") }
+    }
+    var disabled = Set(UserDefaults.standard.stringArray(forKey:"disabledApps") ?? [])
+    @objc func showPanel() {
+        if pop.isShown { pop.performClose(nil); return }
+        guard let button = item.button else { return }
+        if !(0...4).contains(tab) { tab = 0 }
+        pop.contentViewController = NSHostingController(rootView:PulsePanel(app:self))
+        pop.behavior = .transient
+        pop.delegate = self
+        NSApp.activate(ignoringOtherApps:true)
+        pop.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+    }
+    func popoverDidClose(_ notification:Notification) { pop.contentViewController = nil }
+    func notify() {
+        if pop.isShown { objectWillChange.send() }
+    }
     var checking = false
     var available: Release?
     var daily: Timer?
@@ -25,8 +44,9 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationDidFinishLaunching(_ note:Notification) {
         rules = prefs.dictionary(forKey:"rules") as? [String:Int] ?? ["com.apple.Preview":1]
-        menu.delegate = self
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(showPanel)
+        cleaner.changed = { [weak self] in self?.notify() }
         configureStatusItem()
         cleaner.start()
         checkSilently()
@@ -48,10 +68,11 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
     func apply() {
+        defer { notify() }
         retry?.invalidate()
         let trusted = AXIsProcessTrusted()
         let active = trusted && !prefs.bool(forKey:"paused")
-        let bytes = try? JSONEncoder().encode(active ? rules : [:])
+        let bytes = try? JSONEncoder().encode(active ? rules.filter { !disabled.contains($0.key) } : [:])
         let json = bytes.flatMap {String(data:$0,encoding:.utf8)} ?? "{}"
         failure = !json.withCString { qp_apply($0) }
         if failure { item.isVisible = true }
@@ -61,58 +82,22 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
-    @discardableResult
-    func row(_ title:String,_ action:Selector?,_ parent:NSMenu? = nil,_ on:Bool = false) -> NSMenuItem {
-        let r = NSMenuItem(title:title,action:action,keyEquivalent:"")
-        r.target = self
-        r.state = on ? .on : .off
-        (parent ?? menu).addItem(r)
-        return r
-    }
-    func menuNeedsUpdate(_ menu:NSMenu) {
-        menu.removeAllItems()
-        if failure { row("Retry",#selector(refresh)) }
-        if !AXIsProcessTrusted() { row("Allow Accessibility…",#selector(access)) }
-        row("Pause",#selector(pause),nil,prefs.bool(forKey:"paused"))
-        menu.addItem(.separator())
-        for id in rules.keys.sorted() {
-            let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier:id)?.deletingPathExtension().lastPathComponent ?? id
-            let sub = NSMenu()
-            let entry = row(name+"  ·  "+String(rules[id]!)+" s",nil)
-            entry.submenu = sub
-            for n in 0...30 {
-                let r = row(n == 0 ? "Immediately" : String(n)+" s",#selector(change(_:)),sub,rules[id] == n)
-                r.representedObject = id
-                r.tag = n
-            }
-            sub.addItem(.separator())
-            let remove = row("Remove",#selector(change(_:)),sub)
-            remove.tag = -1
-            remove.representedObject = id
-        }
-        row("Add app…",#selector(add))
-        menu.addItem(.separator())
-        row("AutoClean",nil).submenu = cleaner.menu()
-        menu.addItem(.separator())
-        row("Launch at login",#selector(login),nil,SMAppService.mainApp.status == .enabled)
-        row("Hide icon…",#selector(hideIcon))
-        row(checking ? "Checking for updates…" : available.map { "Update to " + $0.version + "…" } ?? "Check for updates…", checking ? nil : #selector(check))
-        row("Quit QuitPulse",#selector(stop)).keyEquivalent = "q"
-    }
     @objc func refresh() { apply() }
     func checkSilently() {
         guard !checking else { return }
         Task {
             if let release = try? await Release.latest(GitHub()), release.newer(than:Release.current) {
                 available = release
+                notify()
             }
         }
     }
     @objc func check() {
         guard !checking else { return }
         checking = true
+        notify()
         Task {
-            defer { checking = false }
+            defer { checking = false; notify() }
             do {
                 let latest = try await Release.latest(GitHub())
                 let alert = NSAlert()
@@ -140,12 +125,20 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func stop() { NSApp.terminate(nil) }
     @objc func pause() { prefs.set(!prefs.bool(forKey:"paused"),forKey:"paused"); apply() }
-    @objc func change(_ sender:NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        rules[id] = sender.tag < 0 ? nil : sender.tag
+    func edit(_ id:String,delay:Int?) {
+        rules[id] = delay
+        if delay == nil { disabled.remove(id) }
         save()
     }
-    func save() { prefs.set(rules,forKey:"rules"); apply() }
+    func toggle(_ id:String) {
+        if !disabled.insert(id).inserted { disabled.remove(id) }
+        save()
+    }
+    func save() {
+        prefs.set(Array(disabled),forKey:"disabledApps")
+        prefs.set(rules,forKey:"rules")
+        apply()
+    }
     @objc func add() {
         NSApp.activate(ignoringOtherApps:true)
         let panel = NSOpenPanel()
@@ -158,6 +151,7 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     @objc func login() {
+        defer { notify() }
         do {
             let service = SMAppService.mainApp
             if service.status == .enabled { try service.unregister() }
@@ -172,6 +166,7 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.addButton(withTitle:"Cancel")
         if alert.runModal() == .alertFirstButtonReturn {
             prefs.set(true,forKey:"hidden")
+            pop.close()
             item.isVisible = false
         }
     }
