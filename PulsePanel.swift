@@ -9,11 +9,18 @@ import ServiceManagement
     private let tabs = ["Overview","Apps","AutoClean","History","Settings"]
     private var paused: Bool { app.prefs.bool(forKey:"paused") }
     private var activeApps: Int { app.rules.keys.filter { !app.disabled.contains($0) }.count }
+    private var blocked: Bool { !app.trusted || app.failure }
+    private var status: String {
+        if !app.trusted { return "Access needed" }
+        if app.failure { return "Failed" }
+        if paused { return "Paused" }
+        return activeApps == 0 ? "Off" : "On"
+    }
     private var updateLabel: String {
         if app.checking { return "Checking…" }
         return app.available.map { "Update to "+$0.version } ?? "Check for updates…"
     }
-    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.4" }
+    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.5" }
 
     var body: some View {
         VStack(spacing:14) {
@@ -50,6 +57,8 @@ import ServiceManagement
             HStack {
                 Text("QuitPulse "+version)
                 Spacer()
+                Text("Apps · "+status).foregroundStyle(blocked ? Color.red : status == "On" ? mint : Color.secondary)
+                Spacer()
                 Circle().fill(clean.state.active ? mint : Color.secondary).frame(width:7,height:7)
                 Text(clean.busy ? "Cleaning…" : clean.state.active ? "AutoClean on" : "AutoClean off")
                 Spacer()
@@ -84,7 +93,7 @@ import ServiceManagement
             symbol("square.grid.2x2",mint)
             Text("Apps").bold()
             Spacer()
-            Text(paused ? "Paused" : "\(activeApps) enabled").foregroundStyle(.secondary)
+            Text(status == "On" ? "\(activeApps) enabled" : status).foregroundStyle(blocked ? Color.red : Color.secondary)
             Button("Manage") { app.tab = 1 }
         }
         card {
@@ -99,10 +108,12 @@ import ServiceManagement
         Text(clean.state.history.first ?? "No checks yet").foregroundStyle(.secondary)
     }
     @ViewBuilder private var permissions: some View {
-        if !AXIsProcessTrusted() {
+        if !app.trusted {
+            Label("Apps cannot quit automatically without Accessibility access.",systemImage:"exclamationmark.triangle.fill")
+                .foregroundStyle(Color.red).font(.callout.bold())
             Button("Allow Accessibility…") { app.access() }
         }
-        if app.failure { Button("Retry app monitoring") { app.refresh() } }
+        if app.failure { Text("App monitoring failed").foregroundStyle(Color.red); Button("Retry app monitoring") { app.refresh() } }
     }
     @ViewBuilder private var apps: some View {
         HStack {
