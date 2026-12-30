@@ -17,19 +17,8 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         item.button?.toolTip = "QuitPulse"
-        item.button?.image = NSImage(size:NSSize(width:22,height:20),flipped:true) { _ in
-            NSColor.labelColor.setStroke()
-            let p = NSBezierPath()
-            p.lineWidth = 2
-            p.lineJoinStyle = .round
-            p.move(to:NSPoint(x:5,y:12))
-            for (x,y) in [(8,12),(11,4),(14,16),(16,12),(17,12)] {
-                p.line(to:NSPoint(x:CGFloat(x),y:CGFloat(y)))
-            }
-            for x in [1,17] { p.appendOval(in:NSRect(x:CGFloat(x),y:10,width:4,height:4)) }
-            p.move(to:NSPoint(x:2,y:3)); p.line(to:NSPoint(x:6,y:7))
-            p.move(to:NSPoint(x:6,y:3)); p.line(to:NSPoint(x:2,y:7))
-            p.stroke()
+        item.button?.image = NSImage(size:NSSize(width:18,height:18),flipped:false) { rect in
+            drawQ(rect,template:true)
             return true
         }
         item.button?.image?.isTemplate = true

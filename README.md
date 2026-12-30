@@ -19,6 +19,7 @@ Window checks run on a worker thread. The result timer stops when its queue drai
 This is an unverified development snapshot. On an Apple Silicon Mac with Xcode command line tools and Rust 1.88 or later, run `bash build.sh`. This runs Rust tests and builds an ad hoc signed app in `build/`. Run `python3 -m unittest discover -s tests` for packaging checks.
 
 Sparkle is pinned by checksum. Development builds skip update checks without SPARKLE_PUBLIC_KEY. Release builds require the matching public key, Developer ID signing, notarization and a signed Sparkle update archive with appcast.xml on GitHub Releases. Never commit signing secrets. Complete SETUP.md before publishing.
+For each update, increment both bundle versions and match the Cargo version. On a trusted Mac with the matching Sparkle key in Keychain and generate_appcast on PATH, run `bash scripts/package-update.sh` after signing, notarizing and stapling. Test the upgrade from the previous build. Attach the ZIP and appcast.xml together to the public stable vX.Y.Z release. Existing installations check daily or via **Check for updates…**.
 
 ## License and credits
 

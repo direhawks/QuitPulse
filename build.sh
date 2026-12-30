@@ -17,10 +17,14 @@ mkdir -p "$out"/{MacOS,Frameworks,Resources}
 ditto "$fw" "$out/Frameworks/Sparkle.framework"
 cp Info.plist "$out/"
 cp LICENSE "$out/Resources/"
+mkdir "$tmp/QuitPulse.iconset"
+xcrun swiftc Icon.swift scripts/RenderIcon.swift -o "$tmp/render"
+"$tmp/render" "$tmp/QuitPulse.iconset"
+iconutil -c icns "$tmp/QuitPulse.iconset" -o "$out/Resources/QuitPulse.icns"
 if [[ -n ${SPARKLE_PUBLIC_KEY:-} ]]; then
     plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$out/Info.plist"
 fi
-xcrun swiftc -O -swift-version 5 -target arm64-apple-macos13.0 -import-objc-header Bridge.h main.swift target/release/libquitpulse.a -F "$out/Frameworks" -framework Sparkle -framework AppKit -framework ApplicationServices -framework CoreGraphics -framework Security -framework SystemConfiguration -liconv -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$out/MacOS/QuitPulse"
+xcrun swiftc -O -swift-version 5 -target arm64-apple-macos13.0 -import-objc-header Bridge.h Icon.swift main.swift target/release/libquitpulse.a -F "$out/Frameworks" -framework Sparkle -framework AppKit -framework ApplicationServices -framework CoreGraphics -framework Security -framework SystemConfiguration -liconv -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$out/MacOS/QuitPulse"
 codesign --force --sign - "$tmp/QuitPulse.app"
 codesign --verify --deep --strict "$tmp/QuitPulse.app"
 mkdir -p build

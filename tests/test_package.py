@@ -16,3 +16,10 @@ class Package(unittest.TestCase):
         engine = ''.join(p.read_text() for p in Path('src').rglob('*.rs'))
         self.assertIn('watcher.app.terminate()',engine)
         self.assertNotRegex(engine,r'forceTerminate|SIGKILL|libc::kill')
+    def test_update_package(self):
+        subprocess.run(['bash','-n','scripts/package-update.sh'],check=True)
+        info = plistlib.loads(Path('Info.plist').read_bytes())
+        self.assertIn(info['SUFeedURL'],Path('scripts/package-update.sh').read_text())
+        self.assertEqual(info['SUScheduledCheckInterval'],86400)
+        self.assertTrue(info['SUEnableAutomaticChecks'])
+        self.assertIn(info['CFBundleIconFile'],Path('build.sh').read_text())
