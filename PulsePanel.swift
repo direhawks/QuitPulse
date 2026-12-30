@@ -139,7 +139,12 @@ import ServiceManagement
         }
         if clean.state.rules.allSatisfy({$0.trash}) { Text("Add a folder to move older files to Trash.").foregroundStyle(.secondary) }
         ForEach(clean.state.rules.filter { !$0.trash },id:\.path) { rule in folder(rule) }
-        title("Trash").padding(.top,5)
+        HStack {
+            title("Trash")
+            Spacer()
+            Button("Check access…") { clean.checkTrashAccess() }
+                .help("Check local Trash access without deleting files")
+        }.padding(.top,5)
         folder(clean.binRule)
         Text("Each interval also sets the minimum age. Trash counts from first observation.").font(.caption).foregroundStyle(.secondary)
     }
@@ -174,7 +179,13 @@ import ServiceManagement
         }
     }
     @ViewBuilder private var history: some View {
-        title("Cleanup history")
+        HStack {
+            title("Cleanup history")
+            Spacer()
+            Button("Clear") { clean.clearHistory() }
+                .disabled(clean.state.history.isEmpty)
+                .help("Clear history only. Files and cleanup rules are unchanged.")
+        }
         if clean.state.history.isEmpty { Text("No checks yet").foregroundStyle(.secondary) }
         ForEach(Array(clean.state.history.enumerated()),id:\.offset) { entry in
             card { Text(entry.element).fixedSize(horizontal:false,vertical:true) }

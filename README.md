@@ -12,7 +12,7 @@ QuitPulse checks daily and offers **Check for updates…** in Settings. It verif
 
 Open QuitPulse and grant Accessibility access in System Settings. By default, only Preview is selected. Close its last window and QuitPulse will request a normal quit after one second. Opening another window during the delay cancels the request.
 
-Use **Apps → Add app…** to choose another application. Each row offers a delay from 0 to 30 seconds and a Remove action. Immediate mode retains a short safety check. Pause app quitting independently of AutoClean. Overview shows current status. History lists the last 50 cleanup checks. Launch at login is optional. To restore a hidden icon, open QuitPulse again from Finder.
+Use **Apps → Add app…** to choose another application. Each row offers a delay from 0 to 30 seconds and a Remove action. Immediate mode retains a short safety check. Pause app quitting independently of AutoClean. Overview shows current status. History lists the last 50 cleanup checks. **Clear** removes only those entries. Launch at login is optional. To restore a hidden icon, open QuitPulse again from Finder.
 
 ## AutoClean
 
@@ -21,6 +21,8 @@ Choose **AutoClean → Add folder…**, select a folder in your home directory, 
 Cloud subfolders in iCloud Drive and macOS CloudStorage (Dropbox, OneDrive and Google Drive) are supported. Provider roots and other Library folders stay protected. Online-only placeholders are skipped. Removing local cloud files also removes them from synced devices.
 
 Folder cleanup moves files to Trash. Optional **Trash** cleanup permanently deletes eligible files from your local home Trash, including files placed there manually. It requires confirmation and at least one full interval after first observation. Manual checks respect the same limits. Allow macOS access if requested. History estimates freed space from allocated blocks, which may differ from actual free space.
+
+Use **AutoClean → Trash → Check access…** to test access without deleting anything. If blocked, check the installed copy in Privacy & Security, then restart QuitPulse and retest. Prefer Trash-only access if available. Full Disk Access extends to all files.
 
 ## Safety and energy use
 

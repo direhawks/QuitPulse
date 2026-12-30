@@ -78,8 +78,25 @@ struct CleanRule: Codable {
         guard lstat(folder.path,&s) == 0 else { throw lookupError() }
         guard (s.st_mode & S_IFMT) == S_IFDIR else { throw FolderIssue.changed }
         guard s.st_uid == getuid() else { throw FolderIssue.owner }
-        guard access(folder.path,trash ? R_OK | W_OK | X_OK : R_OK | X_OK) == 0 else { throw lookupError() }
+        if !trash && access(folder.path,R_OK | X_OK) != 0 { throw lookupError() }
         return "\(s.st_dev):\(s.st_ino):\(s.st_birthtimespec.tv_sec)"
+    }
+
+    // Exercise directory access, not just metadata. Never open a file or modify Trash.
+    static func checkTrashAccess() throws -> String {
+        let id = try folderID(bin,trash:true)
+        let fd = open(bin.path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw lookupError() }
+        guard let directory = fdopendir(fd) else {
+            let error = lookupError()
+            close(fd)
+            throw error
+        }
+        defer { closedir(directory) }
+        errno = 0
+        if readdir(directory) == nil && errno != 0 { throw lookupError() }
+        guard try folderID(bin,trash:true) == id else { throw FolderIssue.changed }
+        return id
     }
 
     static func lookupError() -> Error {
