@@ -70,11 +70,26 @@ precondition(checkedID == expectedID && fm.fileExists(atPath:sample.path))
 var trash = CleanRule(path:bin.path,identity:"old-folder",trash:true,enabled:true)
 trash.minutes = 15
 let start = Date().addingTimeInterval(3600)
+let born = start.addingTimeInterval(-7200)
+let entered = start.addingTimeInterval(-1800)
+precondition(CleanRule.trashArrival(added:entered,birth:born,previous:nil,now:start,reset:false) == entered)
+for invalid in [nil,born.addingTimeInterval(-1),start.addingTimeInterval(60)] {
+    precondition(CleanRule.trashArrival(added:invalid,birth:born,previous:nil,now:start,reset:false) == start)
+}
+let cloud = CleanRule.cloudBin
+precondition(cloud.lastPathComponent.hasPrefix(".quitpulse-cloud-test-"))
+try fm.createDirectory(at:cloud,withIntermediateDirectories:false)
+defer { try? fm.removeItem(at:cloud) }
+let synced = cloud.appendingPathComponent("saved.txt")
+try Data([1]).write(to:synced)
 let summary = try trash.scan(now:start,cancel:{false})
 precondition(summary.contains("restarted") && trash.seen.count == 1)
+precondition(summary.contains("4 found") && summary.contains("3 skipped") && summary.contains("1 waiting") && summary.contains("0 KB freed") && summary.contains("read only"))
+trash.includeCloud = true
 _ = try trash.scan(now:start.addingTimeInterval(899),cancel:{false})
 precondition(fm.fileExists(atPath:sample.path))
 let done = try trash.scan(now:start.addingTimeInterval(900),cancel:{false})
+precondition(fm.fileExists(atPath:synced.path))
 precondition(done.contains("1 deleted") && !fm.fileExists(atPath:sample.path))
 precondition(fm.fileExists(atPath:file.path) && fm.fileExists(atPath:bin.appendingPathComponent("keep").path))
 var wrong = CleanRule(path:dir.path,identity:"old",trash:true)

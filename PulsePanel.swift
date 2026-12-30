@@ -13,7 +13,7 @@ import ServiceManagement
         if app.checking { return "Checking…" }
         return app.available.map { "Update to "+$0.version } ?? "Check for updates…"
     }
-    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.3" }
+    private var version: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.4" }
 
     var body: some View {
         VStack(spacing:14) {
@@ -146,7 +146,14 @@ import ServiceManagement
                 .help("Check local Trash access without deleting files")
         }.padding(.top,5)
         folder(clean.binRule)
-        Text("Each interval also sets the minimum age. Trash counts from first observation.").font(.caption).foregroundStyle(.secondary)
+        if clean.binRule.enabled {
+            HStack {
+                Text("Include iCloud Trash")
+                Spacer()
+                control("Include iCloud Trash",clean.binRule.includeCloud == true) { clean.choose(.cloudTrash) }
+            }
+        }
+        Text("Trash uses time since added, or first seen if unavailable. Recent changes restart the delay.").font(.caption).foregroundStyle(.secondary)
     }
     private func source(_ r:CleanRule) -> String {
         if r.trash { return "Permanent deletion" }

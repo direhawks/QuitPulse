@@ -1,4 +1,4 @@
-# QuitPulse 0.2.3
+# QuitPulse 0.2.4
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
@@ -20,7 +20,9 @@ Choose **AutoClean → Add folder…**, select a folder in your home directory, 
 
 Cloud subfolders in iCloud Drive and macOS CloudStorage (Dropbox, OneDrive and Google Drive) are supported. Provider roots and other Library folders stay protected. Online-only placeholders are skipped. Removing local cloud files also removes them from synced devices.
 
-Folder cleanup moves files to Trash. Optional **Trash** cleanup permanently deletes eligible files from your local home Trash, including files placed there manually. It requires confirmation and at least one full interval after first observation. Manual checks respect the same limits. Allow macOS access if requested. History estimates freed space from allocated blocks, which may differ from actual free space.
+Folder cleanup moves files to Trash. Optional **Trash** cleanup permanently deletes eligible files from your local home Trash, including files placed there manually. After confirmation, older files may be deleted on the first check. QuitPulse uses the date added to Trash when valid, falling back to first observation. Recent changes and previously recorded waiting periods remain protected.
+
+History counts visible entries, including skipped items. Finder may combine several Trash locations. QuitPulse also checks the iCloud Drive Trash when exposed locally. **Include iCloud Trash** requires separate confirmation and allows permanent deletion across devices only for verified, current local copies. Offline placeholders are skipped without requesting downloads. External drives are excluded. Manual checks respect the same limits. Allow macOS access if requested. History estimates freed space from allocated blocks, which may differ from actual free space.
 
 Use **AutoClean → Trash → Check access…** to test access without deleting anything. If blocked, check the installed copy in Privacy & Security, then restart QuitPulse and retest. Prefer Trash-only access if available. Full Disk Access extends to all files.
 
