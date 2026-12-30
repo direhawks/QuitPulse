@@ -22,6 +22,16 @@ import AppKit
     private var generation = 0
     private let prefs = UserDefaults.standard
 
+    nonisolated static func diagnostic(_ error: Error, trash: Bool) -> String {
+        let ns = error as NSError
+        let code = "\(ns.domain) \(ns.code)"
+        if trash && ((error as? CleanRule.FolderIssue) == .permission ||
+            (ns.domain == NSCocoaErrorDomain && [257,513].contains(ns.code))) {
+            return "Trash access denied (\(code)). Check macOS privacy access and restart QuitPulse."
+        }
+        return error.localizedDescription+" ("+code+")"
+    }
+
     func start() {
         if let data = prefs.data(forKey:"autoClean.v1"),
            let saved = try? JSONDecoder().decode(State.self,from:data) { state = saved }
@@ -57,7 +67,7 @@ import AppKit
                     return (copy,result)
                 } catch {
                     copy.seen.removeAll()
-                    return (copy,"Skipped · "+error.localizedDescription)
+                    return (copy,"Skipped · "+AutoClean.diagnostic(error,trash:copy.trash))
                 }
             }
             let (updated,summary) = await withTaskCancellationHandler(operation:{ await job.value },onCancel:{ job.cancel() })
@@ -124,7 +134,7 @@ import AppKit
                         if !trash, try CleanRule.validate(rule.url),
                            !alert("Enable cloud cleanup?","Removing files from this folder also removes them from synced devices. Only locally available files are eligible.\n"+path,"Enable") { return }
                     } catch {
-                        _ = alert("Cannot enable "+rule.name,error.localizedDescription)
+                        _ = alert("Cannot enable "+rule.name,Self.diagnostic(error,trash:trash))
                         return
                     }
                     if trash {

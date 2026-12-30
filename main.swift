@@ -13,17 +13,53 @@ final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observabl
         didSet { prefs.set(tab,forKey:"panelTab") }
     }
     var disabled = Set(UserDefaults.standard.stringArray(forKey:"disabledApps") ?? [])
+    private var outsideMonitor: Any?
+    private var localMonitor: Any?
+    private func stopMonitoring() {
+        if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        outsideMonitor = nil
+        localMonitor = nil
+    }
+    private func dismissPanel() {
+        guard pop.isShown, NSApp.modalWindow == nil,
+              pop.contentViewController?.view.window?.attachedSheet == nil else { return }
+        pop.close()
+    }
+    func applicationDidResignActive(_ notification:Notification) { dismissPanel() }
+    func applicationWillTerminate(_ notification:Notification) { stopMonitoring() }
+    private func watchClicks() {
+        stopMonitoring()
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching:clicks) { [weak self] _ in
+            self?.dismissPanel()
+        }
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching:clicks) { [weak self] event in
+            guard let self, let panel = self.pop.contentViewController?.view.window,
+                  let target = event.window, target !== self.item.button?.window,
+                  target.level.rawValue < NSWindow.Level.popUpMenu.rawValue else { return event }
+            var window: NSWindow? = target
+            while let current = window {
+                if current === panel { return event }
+                window = current.parent
+            }
+            self.dismissPanel()
+            return event
+        }
+    }
     @objc func showPanel() {
         if pop.isShown { pop.performClose(nil); return }
         guard let button = item.button else { return }
         if !(0...4).contains(tab) { tab = 0 }
         pop.contentViewController = NSHostingController(rootView:PulsePanel(app:self))
+        pop.animates = false
         pop.behavior = .transient
         pop.delegate = self
         NSApp.activate(ignoringOtherApps:true)
         pop.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+        if pop.isShown { watchClicks() }
     }
-    func popoverDidClose(_ notification:Notification) { pop.contentViewController = nil }
+    func popoverDidClose(_ notification:Notification) { stopMonitoring(); pop.contentViewController = nil }
     func notify() {
         if pop.isShown { objectWillChange.send() }
     }

@@ -7,7 +7,7 @@ cargo test --locked
 cargo build --locked --release
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-xcrun swiftc -swift-version 5 CleanRule.swift tests/clean/main.swift -o "$tmp/clean-tests"
+xcrun swiftc -swift-version 5 -D CLEAN_TEST CleanRule.swift tests/clean/main.swift -o "$tmp/clean-tests"
 "$tmp/clean-tests"
 out="$tmp/QuitPulse.app/Contents"
 mkdir -p "$out"/{MacOS,Resources}

@@ -5,9 +5,13 @@ struct CleanRule: Codable {
     static let choices = [15,30,60,360,720,1440]
     static func label(_ minutes:Int) -> String { minutes < 60 ? "\(minutes) min" : "\(minutes/60) h" }
     static let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
+    #if CLEAN_TEST
+    static let bin = home.appendingPathComponent(".quitpulse-test-"+UUID().uuidString)
+    #else
     static let bin = home.appendingPathComponent(".Trash")
+    #endif
     let path: String
-    let identity: String
+    private(set) var identity: String
     let trash: Bool
     var enabled = false
     // Legacy rules store whole hours. Decode them without resetting other fields.
@@ -74,7 +78,7 @@ struct CleanRule: Codable {
         guard lstat(folder.path,&s) == 0 else { throw lookupError() }
         guard (s.st_mode & S_IFMT) == S_IFDIR else { throw FolderIssue.changed }
         guard s.st_uid == getuid() else { throw FolderIssue.owner }
-        guard access(folder.path,R_OK | X_OK) == 0 else { throw lookupError() }
+        guard access(folder.path,trash ? R_OK | W_OK | X_OK : R_OK | X_OK) == 0 else { throw lookupError() }
         return "\(s.st_dev):\(s.st_ino):\(s.st_birthtimespec.tv_sec)"
     }
 
@@ -104,7 +108,14 @@ struct CleanRule: Codable {
 
     mutating func scan(now: Date, cancel: () -> Bool, move: (URL) throws -> Void = { try FileManager.default.trashItem(at:$0,resultingItemURL:nil) }) throws -> String {
         let fm = FileManager.default
-        guard try Self.folderID(url,trash:trash) == identity else { throw FolderIssue.changed }
+        let verified = try Self.folderID(url,trash:trash)
+        let reset = identity != verified
+        if reset {
+            // Only the fixed, user-owned Trash may be recreated. Never transfer its old ages.
+            guard trash else { throw FolderIssue.changed }
+            identity = verified
+            seen.removeAll()
+        }
         let iCloud = path.hasPrefix(Self.home.path+"/Library/Mobile Documents/com~apple~CloudDocs/")
         let fd = open(path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         guard fd >= 0 else { throw Self.lookupError() }
@@ -113,6 +124,7 @@ struct CleanRule: Codable {
         guard fstat(fd,&root) == 0, "\(root.st_dev):\(root.st_ino):\(root.st_birthtimespec.tv_sec)" == identity else { throw CocoaError(.fileReadNoPermission) }
         let files = try fm.contentsOfDirectory(at:url,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
         var count = 0, failed = 0
+        var firstFailure: String?
         var bytes: Int64 = 0
         var observed = [String:Date]()
         for file in files {
@@ -120,7 +132,11 @@ struct CleanRule: Codable {
             let name = file.lastPathComponent
             if ["download","crdownload","partial","part","tmp"].contains(file.pathExtension.lowercased()) { continue }
             var s = stat()
-            guard fstatat(fd,name,&s,AT_SYMLINK_NOFOLLOW) == 0,
+            guard fstatat(fd,name,&s,AT_SYMLINK_NOFOLLOW) == 0 else {
+                if errno != ENOENT { throw Self.lookupError() }
+                continue
+            }
+            guard
                   (s.st_mode & S_IFMT) == S_IFREG, s.st_nlink == 1, s.st_uid == getuid(),
                   Self.local(file,flags:s.st_flags,iCloud:iCloud) else { continue }
             let key = "\(s.st_dev):\(s.st_ino):\(s.st_ctimespec.tv_sec):\(s.st_ctimespec.tv_nsec):\(name)"
@@ -137,18 +153,23 @@ struct CleanRule: Codable {
                       current.st_ctimespec.tv_sec == s.st_ctimespec.tv_sec,
                       current.st_ctimespec.tv_nsec == s.st_ctimespec.tv_nsec, !cancel() else { continue }
                 if trash {
-                    guard unlinkat(fd,name,0) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+                    guard unlinkat(fd,name,0) == 0 else { throw Self.lookupError() }
                     observed[key] = nil
                     bytes += Int64(s.st_blocks)*512
                 } else {
                     try move(file)
                 }
                 count += 1
-            } catch { failed += 1 }
+            } catch {
+                failed += 1
+                if firstFailure == nil { firstFailure = error.localizedDescription }
+            }
         }
         seen = observed
         let size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
         let result = trash ? "\(count) deleted · ≈\(size) freed" : "\(count) moved to Trash"
-        return result + (failed > 0 ? " · \(failed) failed" : "")
+        let waiting = trash && observed.count > failed ? " · \(observed.count - failed) waiting for minimum age" : ""
+        let reason = firstFailure.map { " · \(failed) failed · "+$0 } ?? ""
+        return (reset ? "Trash recreated · age tracking restarted · " : "") + result + waiting + reason
     }
 }
