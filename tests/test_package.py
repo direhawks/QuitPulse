@@ -17,6 +17,7 @@ class Package(unittest.TestCase):
         self.assertIn('watcher.app.terminate()',engine)
         self.assertNotRegex(engine,r'forceTerminate|SIGKILL|libc::kill')
     def test_update_package(self):
+        subprocess.run(["bash","-n","scripts/package-dmg.sh"],check=True)
         subprocess.run(['bash','-n','scripts/package-update.sh'],check=True)
         info = plistlib.loads(Path('Info.plist').read_bytes())
         self.assertIn(info['SUFeedURL'],Path('scripts/package-update.sh').read_text())

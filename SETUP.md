@@ -1,14 +1,9 @@
-# Repository activation record
+# Release checks
 
-Complete this file in each new project. Record the date, evidence links and any unavailable features before the first release. Never paste tokens or private configuration.
+Reviewed 2026-12-30 for [QuitPulse](https://github.com/direhawks/QuitPulse).
 
-- [ ] Private/public visibility confirmed with owner. No private data in history.
-- [ ] Protect main. Require PRs and Pulse checks from GitHub Actions on an up-to-date branch. Disallow force pushes, deletions and bypasses including administrators. Add required app checks as they become available.
-- [ ] Use hosted runners for all public PRs. Default workflow token read-only. No automatic dependency merges. Delete merged branches automatically.
-- [ ] Enable Dependency Graph, Dependabot alerts and security updates. Add relevant package ecosystems and confirm the first scan.
-- [ ] Enable Secret Protection, push protection and private vulnerability reporting where supported. Document an alternative private channel for unsupported projects.
-- [ ] Verify CodeQL coverage for the project languages, check the Security tab for findings and document plan limitations. Add scope-specific tests and verify release assets.
-- [ ] Confirm the first successful checks and document remaining risks with the owner before publication.
-
-A successful workflow alone cannot confirm the settings above.
-
+- Public repository. The initial template and application changes were checked for private configuration.
+- Protected main requires a PR, current branch and Pulse checks from GitHub Actions. No bypass, force pushes or deletion. Merged head branches are automatically deleted.
+- Dependency graph, Dependabot alerts and security updates, private vulnerability reporting, Secret Protection and push protection enabled. No automatic dependency merging.
+- Hosted macOS and Ubuntu jobs with pinned actions. CodeQL covers Swift, Rust, Python and Actions. Review [checks](https://github.com/direhawks/QuitPulse/pull/1/checks) and [security findings](https://github.com/direhawks/QuitPulse/security) before release.
+- Release signing is separate from PR checks. No signing credentials are stored in the repository or its Actions environments. Verify Developer ID, notarization, Sparkle signatures and downloaded assets before distribution.
