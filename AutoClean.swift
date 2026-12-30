@@ -5,6 +5,7 @@ import AppKit
         var active = false
         var rules = [CleanRule]()
         var history = [String]()
+        mutating func clearHistory() { history.removeAll() }
     }
     private(set) var state = State()
     var changed: (() -> Void)?
@@ -22,14 +23,54 @@ import AppKit
     private var generation = 0
     private let prefs = UserDefaults.standard
 
+    nonisolated static func denied(_ error: Error) -> Bool {
+        let ns = error as NSError
+        return (error as? CleanRule.FolderIssue) == .permission ||
+            (ns.domain == NSCocoaErrorDomain && [257,513].contains(ns.code)) ||
+            (ns.domain == NSPOSIXErrorDomain && [1,13].contains(ns.code))
+    }
+
     nonisolated static func diagnostic(_ error: Error, trash: Bool) -> String {
         let ns = error as NSError
         let code = "\(ns.domain) \(ns.code)"
-        if trash && ((error as? CleanRule.FolderIssue) == .permission ||
-            (ns.domain == NSCocoaErrorDomain && [257,513].contains(ns.code))) {
-            return "Trash access denied (\(code)). Check macOS privacy access and restart QuitPulse."
+        if trash && denied(error) {
+            return "Trash access denied. Use AutoClean → Trash → Check access…"
         }
         return error.localizedDescription+" ("+code+")"
+    }
+
+    func clearHistory() {
+        guard !state.history.isEmpty else { return }
+        state.clearHistory()
+        save()
+        changed?()
+    }
+
+    private func showTrashError(_ error: Error) {
+        guard Self.denied(error) else {
+            _ = alert("Cannot access Trash",error.localizedDescription)
+            return
+        }
+        let message = """
+        macOS blocked access to your local Trash. In Privacy & Security, allow only Trash if offered. Otherwise, Full Disk Access grants access to all files on your Mac. Enable it only if you trust this app.
+
+        Check the currently running copy of QuitPulse, quit and reopen it, then use Check access again.
+
+        \(Bundle.main.bundlePath)
+        """
+        if alert("Trash access denied",message,"Open Privacy Settings") {
+            let settings = NSWorkspace.shared
+            if !settings.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!) {
+                settings.open(URL(string:"x-apple.systempreferences:com.apple.preference.security")!)
+            }
+        }
+    }
+
+    func checkTrashAccess() {
+        do {
+            _ = try CleanRule.checkTrashAccess()
+            _ = alert("Trash is accessible","QuitPulse can read the local Trash. No files were deleted. The minimum age still applies.")
+        } catch { showTrashError(error) }
     }
 
     func start() {
@@ -129,12 +170,13 @@ import AppKit
                 if !rule.enabled {
                     let id: String
                     do {
-                        id = try CleanRule.folderID(rule.url,trash:trash)
+                        id = try trash ? CleanRule.checkTrashAccess() : CleanRule.folderID(rule.url,trash:false)
                         guard trash || id == rule.identity else { throw CleanRule.FolderIssue.changed }
                         if !trash, try CleanRule.validate(rule.url),
                            !alert("Enable cloud cleanup?","Removing files from this folder also removes them from synced devices. Only locally available files are eligible.\n"+path,"Enable") { return }
                     } catch {
-                        _ = alert("Cannot enable "+rule.name,Self.diagnostic(error,trash:trash))
+                        if trash { showTrashError(error) }
+                        else { _ = alert("Cannot enable "+rule.name,Self.diagnostic(error,trash:false)) }
                         return
                     }
                     if trash {

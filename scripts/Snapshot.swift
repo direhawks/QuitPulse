@@ -5,6 +5,15 @@ import AppKit
     NSApp.appearance = NSAppearance(named:.darkAqua)
     pulse.rules = ["com.apple.Preview":1,"com.apple.TextEdit":3]
     pulse.cleaner.sample()
+    var state = pulse.cleaner.state
+    state.history = ["Example"]
+    state.rules[0].seen = ["fixture":Date()]
+    let original = state.rules
+    state.clearHistory()
+    precondition(state.history.isEmpty && state.active && state.rules.count == original.count)
+    precondition(state.rules[0].seen == original[0].seen && state.rules[0].next == original[0].next)
+    precondition(AutoClean.denied(CleanRule.FolderIssue.permission))
+    precondition(!AutoClean.denied(CleanRule.FolderIssue.changed))
     for tab in [0,1,3,4,2] {
         pulse.tab = tab
         let view = NSHostingView(rootView:PulsePanel(app:pulse))
