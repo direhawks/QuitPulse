@@ -53,3 +53,31 @@ precondition(!CleanRule.available(nil,nil,iCloud:true))
 precondition(CleanRule.available(true,.current,iCloud:true))
 precondition(CleanRule.available(false,nil,iCloud:false))
 print("AutoClean checks passed")
+
+#if CLEAN_TEST
+// Never use the user's actual Trash as a fixture.
+let bin = CleanRule.bin
+precondition(bin.lastPathComponent.hasPrefix(".quitpulse-test-"))
+try fm.createDirectory(at:bin,withIntermediateDirectories:false)
+defer { try? fm.removeItem(at:bin) }
+let sample = bin.appendingPathComponent("old.txt")
+try Data([1]).write(to:sample)
+try fm.createDirectory(at:bin.appendingPathComponent("keep"),withIntermediateDirectories:false)
+try fm.createSymbolicLink(at:bin.appendingPathComponent("alias"),withDestinationURL:file)
+var trash = CleanRule(path:bin.path,identity:"old-folder",trash:true,enabled:true)
+trash.minutes = 15
+let start = Date().addingTimeInterval(3600)
+let summary = try trash.scan(now:start,cancel:{false})
+precondition(summary.contains("restarted") && trash.seen.count == 1)
+_ = try trash.scan(now:start.addingTimeInterval(899),cancel:{false})
+precondition(fm.fileExists(atPath:sample.path))
+let done = try trash.scan(now:start.addingTimeInterval(900),cancel:{false})
+precondition(done.contains("1 deleted") && !fm.fileExists(atPath:sample.path))
+precondition(fm.fileExists(atPath:file.path) && fm.fileExists(atPath:bin.appendingPathComponent("keep").path))
+var wrong = CleanRule(path:dir.path,identity:"old",trash:true)
+do {
+    _ = try wrong.scan(now:start,cancel:{false})
+    fatalError("Unexpected Trash location accepted")
+} catch CleanRule.FolderIssue.protectedPath {}
+print("Isolated Trash checks passed")
+#endif
