@@ -2,6 +2,12 @@
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
+<img src="https://github.com/direhawks/quitpulse/releases/latest/download/overview.png" width="300" alt="QuitPulse menu with sample apps and individual delays">
+
+Download the [latest ZIP](https://github.com/direhawks/quitpulse/releases/latest), unzip it and move QuitPulse to Applications. The app is ad hoc signed and not notarized.
+
+QuitPulse checks daily and offers **Check for updates…** in the menu. It verifies the prebuilt ZIP against the successful GitHub Actions run before replacing the app. No local build or GitHub login is needed. macOS may ask for Accessibility access again.
+
 ## First use
 
 Open QuitPulse and grant Accessibility access in System Settings. By default, only Preview is selected. Close its last window and QuitPulse will request a normal quit after one second. Opening another window during the delay cancels the request.
@@ -15,11 +21,8 @@ QuitPulse observes window events for selected apps. It checks the window count a
 Window checks run on a worker thread. The result timer stops when its queue drains. Settings are stored locally. The inherited window and Spaces checks use private macOS interfaces that need testing after OS upgrades.
 
 ## Development
+Run `bash build.sh` with Xcode Command Line Tools and Rust on Apple Silicon. Use `PREVIEW=1 bash build.sh` to capture a sample menu. See [release history](https://github.com/direhawks/quitpulse/releases).
 
-This is an unverified development snapshot. On an Apple Silicon Mac with Xcode command line tools and Rust 1.88 or later, run `bash build.sh`. This runs Rust tests and builds an ad hoc signed app in `build/`. Run `python3 -m unittest discover -s tests` for packaging checks.
-
-Sparkle is pinned by checksum. Development builds skip update checks without SPARKLE_PUBLIC_KEY. Release builds require the matching public key, Developer ID signing, notarization and a signed Sparkle update archive with appcast.xml on GitHub Releases. Never commit signing secrets. Complete SETUP.md before publishing.
-For each update, increment both bundle versions and match the Cargo version. On a trusted Mac with the matching Sparkle key in Keychain and generate_appcast on PATH, run `bash scripts/package-update.sh` after signing, notarizing and stapling. Test the upgrade from the previous build. Attach the ZIP and appcast.xml together to the public stable vX.Y.Z release. Existing installations check daily or via **Check for updates…**.
 
 ## License and credits
 

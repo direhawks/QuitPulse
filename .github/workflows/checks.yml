@@ -19,4 +19,5 @@ jobs:
       - name: Validate workflow and Dependabot YAML
         run: ruby -ryaml -e 'Dir[".github/workflows/*.{yml,yaml}", ".github/dependabot.yml"].each { |p| YAML.parse_file(p) }'
       - run: python3 -m unittest discover -s tests -v
-      - run: bash build.sh
+      - run: PREVIEW=1 bash build.sh
+      - run: bash scripts/test-package.sh
