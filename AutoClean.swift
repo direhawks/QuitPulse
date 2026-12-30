@@ -11,10 +11,15 @@ import AppKit
     var changed: (() -> Void)?
     private(set) var scanning = false
     private(set) var inventory: String?
+    private(set) var candidates = [String:String]()
+    var volumePaths: [String] {
+        Set(candidates.keys).union((binRule.volumeBins ?? [:]).keys).sorted()
+    }
     private var scanID = 0
 
     func clearInventory() {
         scanID += 1
+        candidates.removeAll()
         inventory = nil
         changed?()
     }
@@ -22,15 +27,16 @@ import AppKit
     func scanTrash() {
         guard !scanning, worker == nil else { return }
         scanning = true
+        candidates.removeAll()
         inventory = nil
         let token = scanID
         schedule()
         Task {
             let result = await Task.detached(priority:.utility) {
                 let snapshot = TrashInventory.discover()
-                return snapshot.report(Self.finderItems())
+                return (snapshot.report(Self.finderItems()),snapshot.candidates)
             }.value
-            if token == scanID { inventory = result }
+            if token == scanID { inventory = result.0; candidates = result.1 }
             scanning = false
             schedule()
         }
@@ -195,12 +201,21 @@ import AppKit
     }
 
     enum Command {
-        case master, cloudTrash, add, toggle, remove, finder, now, minutes(Int)
+        case master, volumeTrash(String), cloudTrash, add, toggle, remove, finder, now, minutes(Int)
     }
     func choose(_ command:Command,_ path:String = "") {
         defer { changed?() }
         switch command {
         case .master: state.active.toggle()
+        case .volumeTrash(let location):
+            guard let index = state.rules.firstIndex(where:{$0.trash && $0.enabled}) else { return }
+            var bins = state.rules[index].volumeBins ?? [:]
+            if bins.removeValue(forKey:location) == nil {
+                guard let id = candidates[location],
+                      alert("Enable permanent deletion here?",location+"\nEligible files in this macOS Trash may be permanently deleted on the next check, including synced items if iCloud Trash is enabled. Minimum age · "+CleanRule.label(state.rules[index].minutes)+". This cannot be undone.","Enable") else { return }
+                bins[location] = id
+            }
+            state.rules[index].volumeBins = bins
         case .cloudTrash:
             guard let index = state.rules.firstIndex(where:{$0.trash && $0.enabled}) else { return }
             let enable = state.rules[index].includeCloud != true
@@ -261,7 +276,7 @@ import AppKit
             case .remove: state.rules.removeAll { $0.path == path }
             case .finder: NSWorkspace.shared.open(rule.url); return
             case .now:
-                if alert(trash ? "Permanently delete eligible files?" : "Move eligible files to Trash?",path+(rule.includeCloud == true ? " and iCloud Trash" : "")+"\nMinimum age · \(CleanRule.label(rule.minutes))","Continue") { run(path) }
+                if alert(trash ? "Permanently delete eligible files?" : "Move eligible files to Trash?",path+((rule.volumeBins ?? [:]).isEmpty ? "" : " and approved volume Trash locations")+(rule.includeCloud == true ? " and iCloud Trash" : "")+"\nMinimum age · \(CleanRule.label(rule.minutes))","Continue") { run(path) }
                 return
             default: return
             }
