@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 description = "Privacy-focused macOS menu bar utility that quits apps after their last window closes"
 license = "AGPL-3.0-only"
-repository = "https://github.com/direhawks/QuitPulse"
+repository = "https://github.com/direhawks/quitpulse"
 
 [dependencies]
 block2 = "0.6.2"

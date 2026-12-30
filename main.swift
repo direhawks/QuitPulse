@@ -1,14 +1,15 @@
 import UniformTypeIdentifiers
 import AppKit
 import ServiceManagement
-import Sparkle
 
 @MainActor
 final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let prefs = UserDefaults.standard
     let item = NSStatusBar.system.statusItem(withLength: 28)
     let menu = NSMenu()
-    var updates: SPUStandardUpdaterController?
+    var checking = false
+    var available: Release?
+    var daily: Timer?
     var retry: Timer?
     var failure = false
     var rules: [String:Int] = [:]
@@ -22,9 +23,11 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         item.button?.image?.isTemplate = true
-        if Bundle.main.object(forInfoDictionaryKey:"SUPublicEDKey") != nil {
-            updates = SPUStandardUpdaterController(startingUpdater:true,updaterDelegate:nil,userDriverDelegate:nil)
+        checkSilently()
+        daily = Timer.scheduledTimer(withTimeInterval:86400,repeats:true) { [weak self] _ in
+            Task { @MainActor in self?.checkSilently() }
         }
+        daily?.tolerance = 1800
         if !AXIsProcessTrusted() {
             let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([key:true] as CFDictionary)
@@ -85,15 +88,48 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         row("Launch at login",#selector(login),nil,SMAppService.mainApp.status == .enabled)
         row("Hide icon…",#selector(hideIcon))
-        if updates != nil { row("Check for updates…",#selector(check)) }
+        row(checking ? "Checking for updates…" : available.map { "Update to " + $0.version + "…" } ?? "Check for updates…", checking ? nil : #selector(check))
         row("Quit QuitPulse",#selector(stop)).keyEquivalent = "q"
     }
     @objc func refresh() { apply() }
+    func checkSilently() {
+        guard !checking else { return }
+        Task {
+            if let release = try? await Release.latest(GitHub()), release.newer(than:Release.current) {
+                available = release
+            }
+        }
+    }
+    @objc func check() {
+        guard !checking else { return }
+        checking = true
+        Task {
+            defer { checking = false }
+            do {
+                let latest = try await Release.latest(GitHub())
+                let alert = NSAlert()
+                NSApp.activate(ignoringOtherApps:true)
+                guard latest.newer(than:Release.current) else {
+                    available = nil
+                    alert.messageText = "QuitPulse " + Release.current + " is up to date."
+                    alert.runModal()
+                    return
+                }
+                available = latest
+                alert.messageText = "Update QuitPulse to " + latest.version + "?"
+                alert.informativeText = "QuitPulse will verify the download and restart. macOS may ask you to grant Accessibility access again."
+                alert.addButton(withTitle:"Update")
+                alert.addButton(withTitle:"Later")
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                try await latest.applyUpdate(to:Bundle.main.bundleURL)
+                NSApp.terminate(nil)
+            } catch { NSAlert(error:error).runModal() }
+        }
+    }
     @objc func access() {
         NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         apply()
     }
-    @objc func check() { updates?.checkForUpdates(nil) }
     @objc func stop() { NSApp.terminate(nil) }
     @objc func pause() { prefs.set(!prefs.bool(forKey:"paused"),forKey:"paused"); apply() }
     @objc func change(_ sender:NSMenuItem) {
@@ -134,8 +170,14 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 MainActor.assumeIsolated {
+    if CommandLine.arguments.contains("--smoke-test") {
+        exit(Bundle.main.bundleIdentifier == "io.github.direhawks.QuitPulse" && Release.valid(Release.current) ? 0 : 1)
+    }
     let app = NSApplication.shared
     let delegate = Pulse()
+    #if SNAPSHOT
+    snapshot(delegate)
+    #endif
     app.setActivationPolicy(.accessory)
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }

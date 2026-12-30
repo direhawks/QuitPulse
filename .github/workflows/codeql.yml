@@ -37,8 +37,8 @@ jobs:
         if: matrix.language == 'swift'
         run: |
           swiftc -c -whole-module-optimization -swift-version 5 -target arm64-apple-macos13.0 \
-            -import-objc-header Bridge.h -F build/QuitPulse.app/Contents/Frameworks \
-            Icon.swift main.swift -o "$RUNNER_TEMP/QuitPulse.o"
+            -import-objc-header Bridge.h \
+            Icon.swift Updates.swift main.swift -o "$RUNNER_TEMP/QuitPulse.o"
       - name: Compile icon generator for analysis
         if: matrix.language == 'swift'
         run: swiftc -c -whole-module-optimization Icon.swift scripts/RenderIcon.swift -o "$RUNNER_TEMP/RenderIcon.o"
