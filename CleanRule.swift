@@ -7,7 +7,9 @@ struct CleanRule: Codable {
     static let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
     #if CLEAN_TEST
     static let bin = home.appendingPathComponent(".quitpulse-test-"+UUID().uuidString)
+    static let cloudBin = home.appendingPathComponent(".quitpulse-cloud-test-"+UUID().uuidString)
     #else
+    static let cloudBin = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/.Trash",isDirectory:true)
     static let bin = home.appendingPathComponent(".Trash")
     #endif
     let path: String
@@ -27,6 +29,8 @@ struct CleanRule: Codable {
     }
     var last: Date?
     var next = Date().addingTimeInterval(86400)
+    var includeCloud: Bool?
+    var cloudIdentity: String?
     var seen = [String:Date]()
     var url: URL { URL(fileURLWithPath:path) }
     var name: String { trash ? "Trash" : url.lastPathComponent }
@@ -72,7 +76,10 @@ struct CleanRule: Codable {
 
     static func folderID(_ folder: URL, trash: Bool) throws -> String {
         if trash {
-            guard folder.path == bin.path else { throw FolderIssue.protectedPath }
+            guard folder.path == bin.path || folder.path == cloudBin.path else { throw FolderIssue.protectedPath }
+            if folder.path == cloudBin.path {
+                guard folder.resolvingSymlinksInPath().path == folder.path else { throw FolderIssue.link }
+            }
         } else { _ = try validate(folder) }
         var s = stat()
         guard lstat(folder.path,&s) == 0 else { throw lookupError() }
@@ -113,39 +120,74 @@ struct CleanRule: Codable {
         return true
     }
 
-    static func local(_ file: URL, flags: UInt32, iCloud: Bool) -> Bool {
-        guard materialized(flags), file.pathExtension.lowercased() != "icloud",
-              let values = try? file.resourceValues(forKeys:[.isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey]) else { return false }
-        return available(values.isUbiquitousItem,values.ubiquitousItemDownloadingStatus,iCloud:iCloud)
-    }
-
     static func eligible(minutes: Int, now: Date, changed: Date, arrival: Date) -> Bool {
         choices.contains(minutes) && now.timeIntervalSince(max(changed,arrival)) >= Double(minutes)*60
     }
 
+    static func trashArrival(added: Date?, birth: Date, previous: Date?, now: Date, reset: Bool) -> Date {
+        if reset { return now }
+        if let added, added.timeIntervalSince1970 > 0, added >= birth, added <= now { return max(previous ?? added,added) }
+        return previous ?? now
+    }
+
+    private struct Report {
+        var found = 0, completed = 0, failed = 0, waiting = 0, offline = 0
+        var bytes: Int64 = 0
+        var notes = [String]()
+        var firstFailure: String?
+        func summary(_ trash: Bool) -> String {
+            let skipped = found - completed - waiting - failed
+            let size = bytes == 0 ? "0 KB" : "≈"+ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
+            let action = trash ? "\(completed) deleted · \(size) freed" : "\(completed) moved to Trash"
+            var fields = ["\(found) found",action,"\(skipped) skipped","\(waiting) waiting"]
+            if offline > 0 { fields.append("\(offline) offline or unverified") }
+            if let error = firstFailure { fields.append("\(failed) failed · "+error) }
+            return (fields+notes).joined(separator:" · ")
+        }
+    }
+
     mutating func scan(now: Date, cancel: () -> Bool, move: (URL) throws -> Void = { try FileManager.default.trashItem(at:$0,resultingItemURL:nil) }) throws -> String {
-        let fm = FileManager.default
+        guard !trash || path == Self.bin.path else { throw FolderIssue.protectedPath }
         let verified = try Self.folderID(url,trash:trash)
         let reset = identity != verified
-        if reset {
-            // Only the fixed, user-owned Trash may be recreated. Never transfer its old ages.
-            guard trash else { throw FolderIssue.changed }
-            identity = verified
-            seen.removeAll()
+        guard !reset || trash else { throw FolderIssue.changed }
+        var report = Report()
+        var observed = [String:Date]()
+        if reset { report.notes.append("Trash recreated · age tracking restarted") }
+        try inspect(url,id:verified,cloud:false,reset:reset,now:now,report:&report,observed:&observed,cancel:cancel,move:move)
+        identity = verified
+        if trash && !cancel() {
+            do {
+                let cloudID = try Self.folderID(Self.cloudBin,trash:true)
+                if cloudID != verified {
+                    let before = report.found
+                    try inspect(Self.cloudBin,id:cloudID,cloud:true,reset:cloudIdentity != nil && cloudIdentity != cloudID,now:now,report:&report,observed:&observed,cancel:cancel,move:move)
+                    cloudIdentity = cloudID
+                    report.notes.append("iCloud: \(report.found-before) found"+(includeCloud == true ? "" : " (read only)"))
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                let ns = error as NSError
+                report.notes.append(ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOENT) ? "iCloud Trash not exposed" : "iCloud Trash unavailable · "+error.localizedDescription)
+            }
         }
-        let iCloud = path.hasPrefix(Self.home.path+"/Library/Mobile Documents/com~apple~CloudDocs/")
-        let fd = open(path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        seen = observed
+        return report.summary(trash)
+    }
+
+    private func inspect(_ folder: URL, id: String, cloud: Bool, reset: Bool, now: Date,
+                         report: inout Report, observed: inout [String:Date],
+                         cancel: () -> Bool, move: (URL) throws -> Void) throws {
+        let iCloud = cloud || folder.path.hasPrefix(Self.home.path+"/Library/Mobile Documents/com~apple~CloudDocs/")
+        let fd = open(folder.path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         guard fd >= 0 else { throw Self.lookupError() }
         defer { close(fd) }
         var root = stat()
-        guard fstat(fd,&root) == 0, "\(root.st_dev):\(root.st_ino):\(root.st_birthtimespec.tv_sec)" == identity else { throw CocoaError(.fileReadNoPermission) }
-        let files = try fm.contentsOfDirectory(at:url,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
-        var count = 0, failed = 0
-        var firstFailure: String?
-        var bytes: Int64 = 0
-        var observed = [String:Date]()
+        guard fstat(fd,&root) == 0, "\(root.st_dev):\(root.st_ino):\(root.st_birthtimespec.tv_sec)" == id else { throw FolderIssue.changed }
+        let files = try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[],options:.skipsHiddenFiles)
         for file in files {
             if cancel() { throw CancellationError() }
+            report.found += 1
             let name = file.lastPathComponent
             if ["download","crdownload","partial","part","tmp"].contains(file.pathExtension.lowercased()) { continue }
             var s = stat()
@@ -153,17 +195,29 @@ struct CleanRule: Codable {
                 if errno != ENOENT { throw Self.lookupError() }
                 continue
             }
-            guard
-                  (s.st_mode & S_IFMT) == S_IFREG, s.st_nlink == 1, s.st_uid == getuid(),
-                  Self.local(file,flags:s.st_flags,iCloud:iCloud) else { continue }
-            let key = "\(s.st_dev):\(s.st_ino):\(s.st_ctimespec.tv_sec):\(s.st_ctimespec.tv_nsec):\(name)"
+            guard (s.st_mode & S_IFMT) == S_IFREG, s.st_nlink == 1, s.st_uid == getuid() else { continue }
+            guard Self.materialized(s.st_flags), file.pathExtension.lowercased() != "icloud" else {
+                report.offline += 1
+                continue
+            }
+            if cloud && includeCloud != true { continue }
+            guard let values = try? file.resourceValues(forKeys:[.isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey,.addedToDirectoryDateKey]),
+                  (!cloud || values.isUbiquitousItem == true),
+                  Self.available(values.isUbiquitousItem,values.ubiquitousItemDownloadingStatus,iCloud:iCloud) else {
+                report.offline += 1
+                continue
+            }
+            let key = (cloud ? "cloud:" : "")+"\(s.st_dev):\(s.st_ino):\(s.st_ctimespec.tv_sec):\(s.st_ctimespec.tv_nsec):\(name)"
             let changed = Date(timeIntervalSince1970:Double(max(s.st_mtimespec.tv_sec,s.st_ctimespec.tv_sec,s.st_birthtimespec.tv_sec))+1)
-            let added = (try? file.resourceValues(forKeys:[.addedToDirectoryDateKey]))?.addedToDirectoryDate
-            let arrival = trash ? max(added ?? .distantPast, seen[key] ?? now) : added ?? changed
+            let birth = Date(timeIntervalSince1970:Double(s.st_birthtimespec.tv_sec))
+            let arrival = trash ? Self.trashArrival(added:values.addedToDirectoryDate,birth:birth,previous:seen[key],now:now,reset:reset) : values.addedToDirectoryDate ?? changed
             if trash { observed[key] = arrival }
-            guard Self.eligible(minutes:minutes,now:now,changed:changed,arrival:arrival) else { continue }
+            guard Self.eligible(minutes:minutes,now:now,changed:changed,arrival:arrival) else {
+                report.waiting += 1
+                continue
+            }
             do {
-                guard try Self.folderID(url,trash:trash) == identity else { throw CocoaError(.fileReadNoPermission) }
+                guard try Self.folderID(folder,trash:trash) == id else { throw FolderIssue.changed }
                 var current = stat()
                 guard fstatat(fd,name,&current,AT_SYMLINK_NOFOLLOW) == 0,
                       Self.materialized(current.st_flags), current.st_ino == s.st_ino, current.st_dev == s.st_dev,
@@ -172,21 +226,13 @@ struct CleanRule: Codable {
                 if trash {
                     guard unlinkat(fd,name,0) == 0 else { throw Self.lookupError() }
                     observed[key] = nil
-                    bytes += Int64(s.st_blocks)*512
-                } else {
-                    try move(file)
-                }
-                count += 1
+                    report.bytes += Int64(s.st_blocks)*512
+                } else { try move(file) }
+                report.completed += 1
             } catch {
-                failed += 1
-                if firstFailure == nil { firstFailure = error.localizedDescription }
+                report.failed += 1
+                if report.firstFailure == nil { report.firstFailure = error.localizedDescription }
             }
         }
-        seen = observed
-        let size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
-        let result = trash ? "\(count) deleted · ≈\(size) freed" : "\(count) moved to Trash"
-        let waiting = trash && observed.count > failed ? " · \(observed.count - failed) waiting for minimum age" : ""
-        let reason = firstFailure.map { " · \(failed) failed · "+$0 } ?? ""
-        return (reset ? "Trash recreated · age tracking restarted · " : "") + result + waiting + reason
     }
 }

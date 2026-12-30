@@ -139,12 +139,17 @@ import AppKit
     }
 
     enum Command {
-        case master, add, toggle, remove, finder, now, minutes(Int)
+        case master, cloudTrash, add, toggle, remove, finder, now, minutes(Int)
     }
     func choose(_ command:Command,_ path:String = "") {
         defer { changed?() }
         switch command {
         case .master: state.active.toggle()
+        case .cloudTrash:
+            guard let index = state.rules.firstIndex(where:{$0.trash && $0.enabled}) else { return }
+            let enable = state.rules[index].includeCloud != true
+            if enable && !alert("Include iCloud Trash?","Eligible downloaded files in iCloud Trash may be permanently deleted across all synced devices on the next check. This cannot be undone.","Enable") { return }
+            state.rules[index].includeCloud = enable
         case .add:
             NSApp.activate(ignoringOtherApps:true)
             let panel = NSOpenPanel()
@@ -180,7 +185,7 @@ import AppKit
                         return
                     }
                     if trash {
-                        guard alert("Enable permanent deletion?","All eligible regular files in your local Trash, including files moved by other apps, will be permanently deleted after at least \(CleanRule.label(rule.minutes)) of observation. This cannot be undone.","Enable") else { return }
+                        guard alert("Enable permanent deletion?","All eligible regular files in your local Trash, including files moved by other apps, will be permanently deleted after at least \(CleanRule.label(rule.minutes)) in Trash. Older files may be deleted on the first check. This cannot be undone.","Enable") else { return }
                         let minutes = rule.minutes
                         rule = CleanRule(path:path,identity:id,trash:true)
                         rule.minutes = minutes
@@ -193,14 +198,14 @@ import AppKit
             case .minutes(let minutes):
                 guard CleanRule.choices.contains(minutes) else { return }
                 if trash && rule.enabled && minutes < rule.minutes {
-                    guard alert("Shorten permanent deletion delay?","Files observed in Trash for \(CleanRule.label(minutes)) may be permanently deleted.","Change") else { return }
+                    guard alert("Shorten permanent deletion delay?","Files in enabled Trash locations for \(CleanRule.label(minutes)) may be permanently deleted.","Change") else { return }
                 }
                 rule.minutes = minutes
                 rule.next = Date().addingTimeInterval(rule.interval)
             case .remove: state.rules.removeAll { $0.path == path }
             case .finder: NSWorkspace.shared.open(rule.url); return
             case .now:
-                if alert(trash ? "Permanently delete eligible files?" : "Move eligible files to Trash?",path+"\nMinimum age · \(CleanRule.label(rule.minutes))","Continue") { run(path) }
+                if alert(trash ? "Permanently delete eligible files?" : "Move eligible files to Trash?",path+(rule.includeCloud == true ? " and iCloud Trash" : "")+"\nMinimum age · \(CleanRule.label(rule.minutes))","Continue") { run(path) }
                 return
             default: return
             }
