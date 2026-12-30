@@ -1,4 +1,4 @@
-# QuitPulse 0.2.4
+# QuitPulse 0.2.5
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
@@ -10,7 +10,7 @@ QuitPulse checks daily and offers **Check for updates…** in Settings. It verif
 
 ## First use
 
-Open QuitPulse and grant Accessibility access in System Settings. By default, only Preview is selected. Close its last window and QuitPulse will request a normal quit after one second. Opening another window during the delay cancels the request.
+Use **Apps → Allow Accessibility…** to grant access to the installed copy. Startup checks silently. A red warning means monitoring is blocked. After approval, monitoring resumes automatically unless paused. Open the menu for an immediate check. AutoClean runs independently. Ad hoc signatures change between builds, so macOS may require approval again after updates. By default, only Preview is selected. Close its last window and QuitPulse will request a normal quit after one second. Opening another window during the delay cancels the request.
 
 Use **Apps → Add app…** to choose another application. Each row offers a delay from 0 to 30 seconds and a Remove action. Immediate mode retains a short safety check. Pause app quitting independently of AutoClean. Overview shows current status. History lists the last 50 cleanup checks. **Clear** removes only those entries. Launch at login is optional. To restore a hidden icon, open QuitPulse again from Finder.
 

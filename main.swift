@@ -27,7 +27,7 @@ final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observabl
         pop.close()
     }
     func applicationDidResignActive(_ notification:Notification) { dismissPanel() }
-    func applicationWillTerminate(_ notification:Notification) { stopMonitoring() }
+    func applicationWillTerminate(_ notification:Notification) { retry?.invalidate(); stopMonitoring() }
     private func watchClicks() {
         stopMonitoring()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]
@@ -50,6 +50,7 @@ final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observabl
     @objc func showPanel() {
         if pop.isShown { pop.performClose(nil); return }
         guard let button = item.button else { return }
+        checkAccess()
         if !(0...4).contains(tab) { tab = 0 }
         pop.contentViewController = NSHostingController(rootView:PulsePanel(app:self))
         pop.animates = false
@@ -66,7 +67,34 @@ final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observabl
     var checking = false
     var available: Release?
     var daily: Timer?
-    var retry: Timer?
+    private var retry: Timer?
+    #if SNAPSHOT
+    private(set) var trusted = true
+    #else
+    private(set) var trusted = false
+    #endif
+    private var misses = 0
+    static func delay(granted: Bool, misses: Int) -> TimeInterval {
+        granted ? 60 : (misses < 15 ? 2 : 30)
+    }
+    static func selection(_ rules:[String:Int], disabled:Set<String>, granted:Bool, paused:Bool) -> [String:Int] {
+        granted && !paused ? rules.filter { !disabled.contains($0.key) } : [:]
+    }
+    private func scheduleAccessCheck() {
+        retry?.invalidate()
+        let interval = Self.delay(granted:trusted,misses:misses)
+        retry = Timer.scheduledTimer(withTimeInterval:interval,repeats:false) { [weak self] _ in
+            Task { @MainActor in self?.checkAccess() }
+        }
+        retry?.tolerance = interval / 5
+    }
+    private func checkAccess() {
+        let granted = AXIsProcessTrusted()
+        if granted != trusted { apply(granted:granted); return }
+        if !granted { misses = min(15,misses+1) }
+        scheduleAccessCheck()
+    }
+    func applicationDidBecomeActive(_ notification:Notification) { checkAccess() }
     var failure = false
     var rules: [String:Int] = [:]
     func configureStatusItem() {
@@ -90,12 +118,8 @@ final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observabl
             Task { @MainActor in self?.checkSilently() }
         }
         daily?.tolerance = 1800
-        if !AXIsProcessTrusted() {
-            let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-            _ = AXIsProcessTrustedWithOptions([key:true] as CFDictionary)
-        }
         apply()
-        item.isVisible = failure || !AXIsProcessTrusted() || !prefs.bool(forKey:"hidden")
+        item.isVisible = failure || !trusted || !prefs.bool(forKey:"hidden")
     }
     func applicationShouldHandleReopen(_ sender:NSApplication, hasVisibleWindows flag:Bool) -> Bool {
         prefs.set(false,forKey:"hidden")
@@ -103,20 +127,16 @@ final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observabl
         apply()
         return true
     }
-    func apply() {
-        defer { notify() }
-        retry?.invalidate()
-        let trusted = AXIsProcessTrusted()
-        let active = trusted && !prefs.bool(forKey:"paused")
-        let bytes = try? JSONEncoder().encode(active ? rules.filter { !disabled.contains($0.key) } : [:])
+    func apply(granted:Bool = AXIsProcessTrusted()) {
+        trusted = granted
+        misses = 0
+        let selected = Self.selection(rules,disabled:disabled,granted:trusted,paused:prefs.bool(forKey:"paused"))
+        let bytes = try? JSONEncoder().encode(selected)
         let json = bytes.flatMap {String(data:$0,encoding:.utf8)} ?? "{}"
         failure = !json.withCString { qp_apply($0) }
-        if failure { item.isVisible = true }
-        if !trusted {
-            retry = Timer.scheduledTimer(withTimeInterval:4,repeats:false) { [weak self] _ in
-                Task { @MainActor in self?.apply() }
-            }
-        }
+        if failure || !trusted { item.isVisible = true }
+        scheduleAccessCheck()
+        notify()
     }
     @objc func refresh() { apply() }
     func checkSilently() {
@@ -156,6 +176,9 @@ final class Pulse: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observabl
         }
     }
     @objc func access() {
+        if AXIsProcessTrusted() { apply(granted:true); return }
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key:true] as CFDictionary)
         NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         apply()
     }
@@ -214,7 +237,12 @@ MainActor.assumeIsolated {
         NSApp.setActivationPolicy(.accessory)
         let pulse = Pulse()
         pulse.configureStatusItem()
-        let geometryOK = pulse.item.length == 18 && pulse.item.button?.image?.size == NSSize(width:18,height:18) && pulse.item.button?.imageScaling == .scaleNone
+        let demo = ["A":10,"B":30]
+        let accessOK = Pulse.selection(demo,disabled:[],granted:false,paused:false).isEmpty &&
+            Pulse.selection(demo,disabled:["B"],granted:true,paused:false) == ["A":10] &&
+            Pulse.selection(demo,disabled:[],granted:true,paused:true).isEmpty &&
+            Pulse.delay(granted:false,misses:0) < Pulse.delay(granted:false,misses:15)
+        let geometryOK = accessOK && pulse.item.length == 18 && pulse.item.button?.image?.size == NSSize(width:18,height:18) && pulse.item.button?.imageScaling == .scaleNone
         NSStatusBar.system.removeStatusItem(pulse.item)
         exit(Bundle.main.bundleIdentifier == "io.github.direhawks.QuitPulse" && Release.valid(Release.current) && geometryOK ? 0 : 1)
     }
