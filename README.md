@@ -1,4 +1,4 @@
-# QuitPulse 0.2.1
+# QuitPulse 0.2.2
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
