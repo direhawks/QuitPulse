@@ -1,4 +1,4 @@
-# QuitPulse 0.1.1
+# QuitPulse 0.2.0
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
@@ -13,6 +13,12 @@ QuitPulse checks daily and offers **Check for updates…** in the menu. It verif
 Open QuitPulse and grant Accessibility access in System Settings. By default, only Preview is selected. Close its last window and QuitPulse will request a normal quit after one second. Opening another window during the delay cancels the request.
 
 Use **Add app** to choose another application. Each submenu offers a delay from 0 to 30 seconds and a Remove action. Immediate mode retains a short safety check. Use Pause to suspend all rules. Launch at login is optional. To restore a hidden icon, open QuitPulse again from Finder.
+
+## AutoClean
+
+Choose **AutoClean → Add folder…**, select a folder in your home directory, choose 1, 6, 12 or 24 hours and enable it. Enabling a rule also starts AutoClean. The master switch pauses all cleanup independently of app quitting. Checks resume after sleep. Only visible, directly contained regular files you own are eligible. Recent edits, metadata changes and additions restart the minimum age. Subfolders, links and common incomplete downloads are skipped.
+
+Folder cleanup moves files to Trash. Optional **Trash** cleanup permanently deletes eligible files from your local home Trash, including files placed there manually. It requires confirmation and at least one full interval after first observation. Manual checks respect the same limits. Allow macOS access if requested. History estimates freed space from allocated blocks, which may differ from actual free space.
 
 ## Safety and energy use
 

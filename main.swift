@@ -4,6 +4,7 @@ import ServiceManagement
 
 @MainActor
 final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let cleaner = AutoClean()
     let prefs = UserDefaults.standard
     let item = NSStatusBar.system.statusItem(withLength: 18)
     let menu = NSMenu()
@@ -27,6 +28,7 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         configureStatusItem()
+        cleaner.start()
         checkSilently()
         daily = Timer.scheduledTimer(withTimeInterval:86400,repeats:true) { [weak self] _ in
             Task { @MainActor in self?.checkSilently() }
@@ -89,6 +91,8 @@ final class Pulse: NSObject, NSApplicationDelegate, NSMenuDelegate {
             remove.representedObject = id
         }
         row("Add app…",#selector(add))
+        menu.addItem(.separator())
+        row("AutoClean",nil).submenu = cleaner.menu()
         menu.addItem(.separator())
         row("Launch at login",#selector(login),nil,SMAppService.mainApp.status == .enabled)
         row("Hide icon…",#selector(hideIcon))
