@@ -1,0 +1,111 @@
+[package]
+name = "quitpulse"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Privacy-focused macOS menu bar utility that quits apps after their last window closes"
+license = "AGPL-3.0-only"
+repository = "https://github.com/direhawks/QuitPulse"
+
+[dependencies]
+block2 = "0.6.2"
+libc = "0.2.191"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "AppKitDefines",
+    "block2",
+    "libc",
+    "objc2-core-foundation",
+    "NSAlert",
+    "NSApplication",
+    "NSButton",
+    "NSCell",
+    "NSColor",
+    "NSControl",
+    "NSFont",
+    "NSGraphics",
+    "NSImage",
+    "NSImageView",
+    "NSLayoutAnchor",
+    "NSLayoutConstraint",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
+    "NSPanel",
+    "NSPopUpButton",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSSavePanel",
+    "NSScrollView",
+    "NSSearchField",
+    "NSStackView",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
+    "NSTableColumn",
+    "NSTableHeaderView",
+    "NSTableView",
+    "NSTextField",
+    "NSUserInterfaceItemIdentification",
+    "NSUserInterfaceLayout",
+    "NSView",
+    "NSWindow",
+    "NSWorkspace",
+] }
+objc2-application-services = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "libc",
+    "AXError",
+    "AXUIElement",
+    "HIServices",
+] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CFArray",
+    "CFDictionary",
+    "CFNumber",
+    "CFRunLoop",
+    "CFString",
+] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGWindow",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "block2",
+    "NSBundle",
+    "NSData",
+    "NSError",
+    "NSFileManager",
+    "NSGeometry",
+    "NSHTTPCookieStorage",
+    "NSKeyValueObserving",
+    "NSNotification",
+    "NSObject",
+    "NSOperation",
+    "NSString",
+    "NSTimer",
+    "NSURL",
+    "NSURLCache",
+    "NSURLCredentialStorage",
+    "NSURLRequest",
+    "NSURLResponse",
+    "NSURLSession",
+] }
+serde_json = "1.0.157"
+tracing = "0.1.45"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.build-override]
+# Stripped proc-macro libraries can fail macOS 27's dyld alignment checks.
+strip = "none"
+
+[lib]
+crate-type = ["staticlib","rlib"]
