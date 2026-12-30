@@ -1,6 +1,6 @@
 [package]
 name = "quitpulse"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Privacy-focused macOS menu bar utility that quits apps after their last window closes"
