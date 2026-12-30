@@ -1,4 +1,4 @@
-# QuitPulse 0.2.0
+# QuitPulse 0.2.1
 
 A menu bar utility for Apple Silicon Macs running macOS 13 or later.
 
@@ -17,6 +17,8 @@ Use **Add app** to choose another application. Each submenu offers a delay from 
 ## AutoClean
 
 Choose **AutoClean → Add folder…**, select a folder in your home directory, choose 1, 6, 12 or 24 hours and enable it. Enabling a rule also starts AutoClean. The master switch pauses all cleanup independently of app quitting. Checks resume after sleep. Only visible, directly contained regular files you own are eligible. Recent edits, metadata changes and additions restart the minimum age. Subfolders, links and common incomplete downloads are skipped.
+
+Cloud subfolders in iCloud Drive and macOS CloudStorage (Dropbox, OneDrive and Google Drive) are supported. Provider roots and other Library folders stay protected. Online-only placeholders are skipped. Removing local cloud files also removes them from synced devices.
 
 Folder cleanup moves files to Trash. Optional **Trash** cleanup permanently deletes eligible files from your local home Trash, including files placed there manually. It requires confirmation and at least one full interval after first observation. Manual checks respect the same limits. Allow macOS access if requested. History estimates freed space from allocated blocks, which may differ from actual free space.
 

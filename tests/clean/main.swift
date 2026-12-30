@@ -26,4 +26,22 @@ _ = try rule.scan(now:now,cancel:{false},move:{ moved.append($0.lastPathComponen
 precondition(moved.isEmpty)
 _ = try rule.scan(now:now.addingTimeInterval(90000),cancel:{false},move:{ moved.append($0.lastPathComponent) })
 precondition(moved == ["sample.txt"])
+for root in [["Library","Mobile Documents","com~apple~CloudDocs"],
+             ["Library","CloudStorage","Dropbox"],
+             ["Library","CloudStorage","OneDrive-Personal"],
+             ["Library","CloudStorage","GoogleDrive-example"]] {
+    precondition((try? CleanRule.cloudPath(root)) == nil)
+    precondition((try? CleanRule.cloudPath(root+["Screendumps"])) == true)
+    precondition((try? CleanRule.cloudPath(root+[".hidden"])) == nil)
+}
+for parts in [["Library","Mobile Documents","other","Data"],["Library","CloudStorage","Unknown","Test"],["Applications","Test"]] {
+    precondition((try? CleanRule.cloudPath(parts)) == nil)
+}
+precondition((try? CleanRule.cloudPath(["Downloads"])) == false)
+precondition(!CleanRule.materialized(0x40000001))
+precondition(CleanRule.materialized(0))
+precondition(!CleanRule.available(true,.notDownloaded,iCloud:true))
+precondition(!CleanRule.available(nil,nil,iCloud:true))
+precondition(CleanRule.available(true,.current,iCloud:true))
+precondition(CleanRule.available(false,nil,iCloud:false))
 print("AutoClean checks passed")

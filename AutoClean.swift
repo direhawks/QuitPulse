@@ -45,7 +45,7 @@ import AppKit
                     return (copy,result)
                 } catch {
                     copy.seen.removeAll()
-                    return (copy,"Skipped · check folder identity and macOS permissions")
+                    return (copy,"Skipped · "+error.localizedDescription)
                 }
             }
             let (updated,summary) = await withTaskCancellationHandler(operation:{ await job.value },onCancel:{ job.cancel() })
@@ -136,12 +136,14 @@ import AppKit
             panel.allowsMultipleSelection = true
             guard panel.runModal() == .OK else { return }
             for url in panel.urls {
-                guard let id = try? CleanRule.folderID(url,trash:false),
-                      !state.rules.contains(where:{$0.identity == id || $0.path == url.path}) else {
-                    _ = alert("Folder unavailable","Choose a new, accessible folder inside your home directory outside Library and Applications.")
-                    continue
-                }
-                state.rules.append(CleanRule(path:url.path,identity:id,trash:false))
+                do {
+                    let id = try CleanRule.folderID(url,trash:false)
+                    guard !state.rules.contains(where:{$0.identity == id || $0.path == url.path}) else {
+                        _ = alert("Folder already added",url.path)
+                        continue
+                    }
+                    state.rules.append(CleanRule(path:url.path,identity:id,trash:false))
+                } catch { _ = alert("Cannot add "+url.lastPathComponent,error.localizedDescription) }
             }
         default:
             let trash = path == CleanRule.bin.path
@@ -149,9 +151,14 @@ import AppKit
             switch command {
             case .toggle:
                 if !rule.enabled {
-                    guard let id = try? CleanRule.folderID(rule.url,trash:trash),
-                          trash || id == rule.identity else {
-                        _ = alert("Access unavailable","Check macOS privacy permissions or re-add the folder.")
+                    let id: String
+                    do {
+                        id = try CleanRule.folderID(rule.url,trash:trash)
+                        guard trash || id == rule.identity else { throw CleanRule.FolderIssue.changed }
+                        if !trash, try CleanRule.validate(rule.url),
+                           !alert("Enable cloud cleanup?","Removing files from this folder also removes them from synced devices. Only locally available files are eligible.\n"+path,"Enable") { return }
+                    } catch {
+                        _ = alert("Cannot enable "+rule.name,error.localizedDescription)
                         return
                     }
                     if trash {
